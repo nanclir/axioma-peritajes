@@ -17,7 +17,7 @@ function cleanSummaryText(raw: string): string {
     .replace(/^#+\s*/gm, "")
     .replace(/^\s*[-*•]\s*/gm, "")
     .replace(/\r\n/g, "\n")
-    .replace(/\n{2,}/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -99,18 +99,17 @@ export async function generateCvRelevanceSummary(params: {
     .join("\n");
 
   const prompt = [
-    "Eres un consultor técnico senior redactando la sección de idoneidad del panel de expertos para un informe técnico oficial en español (Colombia) del método Proceso Analítico Jerárquico (PAJ/AHP).",
+    "Eres un consultor técnico senior redactando el resumen ejecutivo de hoja de vida para sustentar la idoneidad de un experto en un informe técnico oficial en español (Colombia) del método Proceso Analítico Jerárquico (PAJ/AHP). Ten en cuenta que la hoja de vida completa NO se adjuntará al final del informe para evitar documentos extensos, por lo que este resumen debe ser completo, riguroso y autosuficiente.",
     "",
-    "Lee la hoja de vida en PDF adjunta y redacta UN SOLO PÁRRAFO ejecutivo (entre 100 y 165 palabras) en tercera persona, tono formal técnico, texto plano sin viñetas ni asteriscos ni encabezados Markdown, que incluya:",
-    "1. Formación académica principal (pregrado y posgrados verificables en el PDF).",
-    "2. Trayectoria y áreas principales de experiencia profesional, consultoría o investigación verificables en el PDF.",
-    "3. Pertinencia e idoneidad directa de su experiencia frente al estudio específico y los criterios evaluados.",
+    "Lee la hoja de vida en PDF adjunta y redacta DOS PÁRRAFOS ejecutivos bien estructurados (entre 210 y 300 palabras en total), en tercera persona, tono formal técnico, texto plano sin viñetas ni asteriscos ni encabezados Markdown, separados por una sola línea en blanco:",
+    "Párrafo 1 (Formación académica y trayectoria): detalla los títulos de pregrado y posgrado verificables en el PDF (especializaciones, maestrías, doctorados e instituciones si constan), años aproximados de experiencia, cargos académicos, directivos o de consultoría más relevantes y distinciones o membresías destacadas.",
+    "Párrafo 2 (Experiencia temática y pertinencia frente al estudio): resume las áreas de investigación, proyectos, estudios o publicaciones verificables en el PDF que se relacionan directamente con el objeto del estudio y con los criterios evaluados, explicando con claridad por qué su criterio técnico resulta idóneo y pertinente para el panel PAJ/AHP.",
     "",
     "REGLAS ESTRICTAS:",
-    "- NO inventes títulos, años de experiencia, cargos ni proyectos que no estén respaldados por el PDF o los datos declarados abajo.",
-    "- Si el PDF tiene poco texto o es un resumen corto, cíñete estrictamente a lo verificable.",
-    "- No incluyas direcciones, teléfonos, cédulas ni datos sensibles de contacto (Ley 1581 de 2012).",
-    "- Entrega únicamente el párrafo final redactado, sin introducciones como 'Aquí tienes el resumen:'.",
+    "- NO inventes títulos, años de experiencia, universidades, cargos ni proyectos que no estén respaldados por el PDF o los datos declarados abajo.",
+    "- Si el PDF tiene poca información, cíñete estrictamente a lo verificable sin rellenar con suposiciones.",
+    "- No incluyas direcciones, teléfonos, correos personales, cédulas ni datos sensibles de contacto (Ley 1581 de 2012).",
+    "- Entrega únicamente los dos párrafos redactados, sin títulos ni introducciones como 'Aquí tienes el resumen:'.",
     "",
     "CONTEXTO DEL ESTUDIO:",
     `Título: ${study.title}`,
@@ -127,7 +126,7 @@ export async function generateCvRelevanceSummary(params: {
   for (const model of GEMINI_MODELS) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 22000);
+      const timer = setTimeout(() => controller.abort(), 25000);
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey
       )}`;
@@ -153,7 +152,7 @@ export async function generateCvRelevanceSummary(params: {
           ],
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 450,
+            maxOutputTokens: 900,
           },
         }),
       });
@@ -167,7 +166,7 @@ export async function generateCvRelevanceSummary(params: {
 
       const data = await res.json();
       const candidateParts: { text?: string }[] = data?.candidates?.[0]?.content?.parts || [];
-      const text = cleanSummaryText(candidateParts.map((p) => p.text || "").join(" "));
+      const text = cleanSummaryText(candidateParts.map((p) => p.text || "").join("\n"));
       if (text.length >= 40) {
         return {
           summary: text,

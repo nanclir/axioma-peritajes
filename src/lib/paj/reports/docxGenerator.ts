@@ -217,7 +217,7 @@ export async function generateDocxReport(
         new TextRun({
           text: `El panel estuvo conformado por ${study.experts.length} especialista(s) bajo modalidad de ponderación ${
             study.expertWeightMode === "equal" ? "igualitaria" : "diferenciada"
-          }. Las hojas de vida completas en formato PDF se consolidan en el Anexo A del informe PDF maestro.`,
+          }. En la Sección 4 se presenta el resumen ejecutivo ampliado de la hoja de vida y pertinencia técnica de cada especialista antes de su matriz individual; los archivos PDF originales reposan archivados en el repositorio digital del estudio como soporte documental.`,
         }),
       ],
     }),
@@ -269,12 +269,11 @@ export async function generateDocxReport(
         ? buildFallbackCvSummary(study, exp)
         : "");
     if (cvSummary) {
-      const sourceNote =
-        exp.cvSummarySource === "gemini"
-          ? " (Síntesis pertinente de Hoja de Vida — soporte completo en Anexo A del PDF)"
-          : exp.cvFileName
-          ? ` (Soporte documental completo en Anexo A del PDF: ${exp.cvFileName})`
-          : "";
+      const fileRef = exp.cvFileName ? ` (Soporte archivado: ${exp.cvFileName})` : "";
+      const summaryParagraphs = cvSummary
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
       children.push(
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
@@ -292,26 +291,29 @@ export async function generateDocxReport(
                   margins: { top: 100, bottom: 100, left: 160, right: 140 },
                   children: [
                     new Paragraph({
-                      spacing: { after: 60 },
+                      spacing: { after: 80 },
                       children: [
                         new TextRun({
-                          text: `Resumen de pertinencia de la Hoja de Vida${sourceNote}`,
+                          text: `Resumen Ejecutivo de la Hoja de Vida y Pertinencia Técnica${fileRef}`,
                           bold: true,
                           size: 19,
                           color: "18181B",
                         }),
                       ],
                     }),
-                    new Paragraph({
-                      spacing: { after: 20 },
-                      children: [
-                        new TextRun({
-                          text: cvSummary,
-                          size: 19,
-                          color: "3F3F46",
-                        }),
-                      ],
-                    }),
+                    ...summaryParagraphs.map(
+                      (para, pIdx) =>
+                        new Paragraph({
+                          spacing: { after: pIdx < summaryParagraphs.length - 1 ? 100 : 20 },
+                          children: [
+                            new TextRun({
+                              text: para,
+                              size: 19,
+                              color: "3F3F46",
+                            }),
+                          ],
+                        })
+                    ),
                   ],
                 }),
               ],

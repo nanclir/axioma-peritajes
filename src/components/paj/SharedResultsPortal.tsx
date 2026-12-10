@@ -192,7 +192,7 @@ export default function SharedResultsPortal({ shareToken }: { shareToken: string
               onClick={() => handleDownload("pdf")}
               className="flex items-center justify-center gap-2 px-3 py-3 rounded-lg bg-zinc-900 text-white font-semibold text-xs hover:bg-zinc-800 transition-colors"
             >
-              <FileText className="h-4 w-4 text-gold-400" /> Informe PDF (+HVs)
+              <FileText className="h-4 w-4 text-gold-400" /> Informe PDF
             </button>
             <button
               type="button"

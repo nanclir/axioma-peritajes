@@ -10,7 +10,6 @@ const ZINC_500 = rgb(0.443, 0.443, 0.478);
 const SLATE_100 = rgb(0.945, 0.961, 0.976);
 const SLATE_200 = rgb(0.886, 0.91, 0.941);
 const GOLD = rgb(0.831, 0.686, 0.216);
-const RED = rgb(0.75, 0.16, 0.16);
 const WHITE = rgb(1, 1, 1);
 
 /**
@@ -491,7 +490,7 @@ export async function generateFullPdfReport(
       study.expertWeightMode === "equal"
         ? "Participación igualitaria entre los expertos aprobados."
         : "Participación diferenciada según ponderación configurada."
-    } Las hojas de vida completas en formato PDF suministradas se adjuntan íntegramente en el Anexo A de este informe.`
+    } En la Sección 4 se presenta el resumen ejecutivo ampliado de la hoja de vida y pertinencia técnica de cada especialista antes de su matriz individual; los archivos PDF originales reposan archivados en el repositorio digital del estudio como soporte documental verificable.`
   );
   b.drawTable(
     ["Cód.", "Experto", "Especialidad", "Peso (%)", "Perfil / Experiencia", "Hoja de Vida PDF"],
@@ -533,8 +532,16 @@ export async function generateFullPdfReport(
         ? buildFallbackCvSummary(study, exp)
         : "");
     if (cvSummary) {
-      const boxLines = wrapLines(cvSummary, b.fontRegular, 8.6, b.pageWidth - 2 * b.margin - 24);
-      const boxH = 22 + boxLines.length * 11.5 + 10;
+      const paragraphs = cvSummary
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const wrappedParas = paragraphs.map((p) =>
+        wrapLines(p, b.fontRegular, 8.6, b.pageWidth - 2 * b.margin - 24)
+      );
+      const totalLines = wrappedParas.reduce((acc, lines) => acc + lines.length, 0);
+      const paraGaps = Math.max(0, wrappedParas.length - 1) * 6;
+      const boxH = 24 + totalLines * 11.5 + paraGaps + 10;
       b.ensureSpace(boxH + 10, b.pageWidth > b.pageHeight);
       const boxY = b.y - boxH;
       b.page.drawRectangle({
@@ -553,30 +560,31 @@ export async function generateFullPdfReport(
         height: boxH,
         color: GOLD,
       });
-      const sourceNote =
-        exp.cvSummarySource === "gemini"
-          ? " (Síntesis pertinente de Hoja de Vida — Anexo A)"
-          : exp.cvFileName
-          ? ` (Soporte documental completo en Anexo A: ${exp.cvFileName})`
-          : "";
-      b.page.drawText(safePdfText(`Resumen de pertinencia de la Hoja de Vida${sourceNote}`), {
-        x: b.margin + 12,
-        y: b.y - 14,
-        size: 8.5,
-        font: b.fontBold,
-        color: ZINC_900,
-      });
-      let ly = b.y - 28;
-      for (const line of boxLines) {
-        b.page.drawText(line, {
+      const fileRef = exp.cvFileName ? ` (Soporte archivado: ${exp.cvFileName})` : "";
+      b.page.drawText(
+        safePdfText(`Resumen Ejecutivo de la Hoja de Vida y Pertinencia Técnica${fileRef}`),
+        {
           x: b.margin + 12,
-          y: ly,
-          size: 8.6,
-          font: b.fontRegular,
-          color: ZINC_700,
-        });
-        ly -= 11.5;
-      }
+          y: b.y - 14,
+          size: 8.5,
+          font: b.fontBold,
+          color: ZINC_900,
+        }
+      );
+      let ly = b.y - 29;
+      wrappedParas.forEach((lines, pIdx) => {
+        for (const line of lines) {
+          b.page.drawText(line, {
+            x: b.margin + 12,
+            y: ly,
+            size: 8.6,
+            font: b.fontRegular,
+            color: ZINC_700,
+          });
+          ly -= 11.5;
+        }
+        if (pIdx < wrappedParas.length - 1) ly -= 6;
+      });
       b.y = boxY - 10;
     }
 
@@ -796,73 +804,15 @@ export async function generateFullPdfReport(
   b.y -= 105;
 
   // =========================================================================
-  // ANEXO B: BITÁCORA DE AUDITORÍA
+  // ANEXO A: BITÁCORA DE AUDITORÍA Y TRAZABILIDAD
   // =========================================================================
-  b.drawSectionTitle("Anexo B. Bitácora de Auditoría y Trazabilidad");
+  b.drawSectionTitle("Anexo A. Bitácora de Auditoría y Trazabilidad");
   b.drawTable(
     ["Fecha / Hora (Colombia)", "Actor", "Evento", "Detalle"],
     study.auditLog.slice(-40).map((ev) => [formatDateCol(ev.timestamp), ev.actor, ev.action, ev.details || "-"]),
     [115, 65, 130, 210],
     7.2
   );
-
-  // =========================================================================
-  // ANEXO A: FUSIÓN AUTOMÁTICA DE HOJAS DE VIDA (PDF) DE LOS EXPERTOS
-  // =========================================================================
-  const expertsWithCv = study.experts.filter((e) => e.cvStoragePath);
-  if (expertsWithCv.length > 0) {
-    for (const exp of expertsWithCv) {
-      const cvFile = await repo.getBinaryFile(exp.cvStoragePath!);
-      if (!cvFile || cvFile.buffer.length === 0) continue;
-
-      // Separador del Anexo A por experto
-      const sep = doc.addPage([612, 792]);
-      sep.drawRectangle({ x: 0, y: 360, width: 612, height: 110, color: ZINC_900 });
-      sep.drawRectangle({ x: 0, y: 356, width: 612, height: 4, color: GOLD });
-      sep.drawText("ANEXO A — HOJA DE VIDA DEL PANEL DE EXPERTOS", {
-        x: 46,
-        y: 438,
-        size: 10,
-        font: b.fontBold,
-        color: GOLD,
-      });
-      sep.drawText(safePdfText(`${exp.code}: ${exp.name}`), {
-        x: 46,
-        y: 408,
-        size: 16,
-        font: b.fontBold,
-        color: WHITE,
-      });
-      sep.drawText(safePdfText(`Especialidad: ${exp.specialty} | Archivo: ${exp.cvFileName || "CV.pdf"}`), {
-        x: 46,
-        y: 382,
-        size: 9.5,
-        font: b.fontRegular,
-        color: SLATE_200,
-      });
-
-      try {
-        const srcPdf = await PDFDocument.load(cvFile.buffer, { ignoreEncryption: true });
-        const copiedPages = await doc.copyPages(srcPdf, srcPdf.getPageIndices());
-        copiedPages.forEach((p) => doc.addPage(p));
-      } catch {
-        sep.drawText("Nota: El archivo PDF original no pudo fusionarse (posible restricción de cifrado).", {
-          x: 46,
-          y: 310,
-          size: 9.5,
-          font: b.fontItalic,
-          color: RED,
-        });
-      }
-    }
-  } else {
-    b.newPage(false);
-    b.drawSectionTitle("Anexo A. Hojas de Vida de los Expertos");
-    b.drawParagraph(
-      "No se cargaron archivos PDF de hojas de vida en este estudio al momento de generar el informe. Cuando se adjunten (por el administrador o por cada experto), sus páginas se fusionan automáticamente en este anexo.",
-      { italic: true }
-    );
-  }
 
   // Numeración de pie de página en las páginas generadas por el reporte
   const pages = doc.getPages();

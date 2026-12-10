@@ -455,7 +455,7 @@ export default function AdminDashboard() {
             `Compartimos el enlace privado de descarga de los resultados y entregables del estudio PAJ / AHP:`,
             `"${study.title}" (${study.code})`,
             ``,
-            `Desde este enlace podrá descargar directamente el Informe PDF completo (con resúmenes de pertinencia y Hojas de Vida), el Informe editable en Word (.docx), el libro Excel (8 hojas), CSV, JSON o el paquete completo (.zip):`,
+            `Desde este enlace podrá descargar directamente el Informe PDF completo (con resúmenes ejecutivos de pertinencia de las Hojas de Vida), el Informe editable en Word (.docx), el libro Excel (8 hojas), CSV, JSON o el paquete completo (.zip):`,
             url,
           ].join("\n");
     navigator.clipboard?.writeText(payload);
@@ -1435,7 +1435,7 @@ export default function AdminDashboard() {
                           <span>Resumen de Pertinencia de Hojas de Vida (antes de la matriz en PDF y Word)</span>
                         </h3>
                         <p className="text-xs text-zinc-600 mt-0.5">
-                          Al subir una Hoja de Vida PDF, <strong>Gemini IA</strong> redacta automáticamente un resumen ejecutivo de pertinencia frente a este estudio, el cual se inserta antes de la matriz de cada experto tanto en el <strong>Informe PDF</strong> como en el <strong>Word (.docx)</strong> (conservando el PDF completo en el Anexo A).
+                          Al subir una Hoja de Vida PDF, <strong>Gemini IA</strong> redacta automáticamente un resumen ejecutivo ampliado (2 párrafos) enfocado en la pertinencia frente a este estudio, el cual se inserta antes de la matriz de cada experto tanto en el <strong>Informe PDF</strong> como en el <strong>Word (.docx)</strong>. El PDF original queda archivado como respaldo en la plataforma sin recargar el informe final.
                         </p>
                       </div>
                     </div>
@@ -1517,7 +1517,7 @@ export default function AdminDashboard() {
                             </div>
 
                             <textarea
-                              rows={3}
+                              rows={5}
                               value={draftValue}
                               onChange={(e) =>
                                 setCvSummaryDrafts((prev) => ({ ...prev, [exp.id]: e.target.value }))
