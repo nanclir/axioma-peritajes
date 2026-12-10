@@ -8,15 +8,17 @@ import WhatsAppButton from "./WhatsAppButton";
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isOsRoute = pathname === "/os";
+  const isPajInterviewRoute = pathname.startsWith("/decision-intelligence-lab/paj/entrevista");
+  const hideGlobalChrome = isOsRoute || isPajInterviewRoute;
 
   return (
     <>
-      {!isOsRoute && <Navbar />}
+      {!hideGlobalChrome && <Navbar />}
       <main className="flex-1">
         {children}
       </main>
-      {!isOsRoute && <Footer />}
-      <WhatsAppButton />
+      {!hideGlobalChrome && <Footer />}
+      {!isPajInterviewRoute && <WhatsAppButton />}
     </>
   );
 }

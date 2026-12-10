@@ -1,0 +1,16 @@
+rules_version = '2';
+
+// Firebase Cloud Storage Security Rules — Plataforma PAJ/AHP ACUMEN INGENIERÍA S.A.S.
+// Protege Hojas de Vida (PDF), pantallazos de evidencia (PNG) y videos MP4 (Ley 1581/2012).
+// Los expertos cargan archivos a través de las rutas API de Next.js autenticadas por token
+// usando Firebase Admin SDK; el acceso directo desde cliente queda bloqueado salvo propietario.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /estudios/{studyId}/{allPaths=**} {
+      allow read, write: if false;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

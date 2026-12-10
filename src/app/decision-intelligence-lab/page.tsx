@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Network, Activity, History, Database, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Network, Activity, History, Database, CheckCircle2, FileDown, Scale, Smartphone, ShieldCheck } from "lucide-react";
 
 export const metadata = {
   title: "Decision Intelligence Lab® | ACUMEN INGENIERÍA S.A.S.",
@@ -94,6 +94,63 @@ export default function DecisionIntelligenceLabPage() {
                 <li className="flex items-start gap-2"><CheckCircle2 className="h-4 w-4 text-gold-500 shrink-0" /> Plataformas inteligentes de simulación en vivo</li>
                 <li className="flex items-start gap-2"><CheckCircle2 className="h-4 w-4 text-gold-500 shrink-0" /> Trazabilidad del ciclo de vida de la decisión</li>
               </ul>
+            </div>
+          </div>
+
+          {/* Producto Interactivo del Laboratorio: Plataforma PAJ / AHP */}
+          <div className="mt-14 rounded-2xl bg-zinc-900 text-white border border-zinc-800 p-8 md:p-10 shadow-xl relative overflow-hidden">
+            <div className="absolute top-0 left-0 right-0 h-1 bg-gold-500" />
+            <div className="grid lg:grid-cols-12 gap-8 items-center">
+              <div className="lg:col-span-8 space-y-4">
+                <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-mono font-semibold uppercase tracking-widest bg-zinc-800 text-gold-400 border border-zinc-700">
+                  <Scale className="h-3.5 w-3.5" />
+                  Herramienta Interactiva del Laboratorio • MCDA
+                </div>
+                <h3 className="text-2xl md:text-3xl font-heading font-bold text-white tracking-tight">
+                  Plataforma de Valoración Experta PAJ / AHP (T.L. Saaty)
+                </h3>
+                <p className="text-zinc-300 text-sm md:text-base leading-relaxed">
+                  Software parametrizable propiedad de <strong className="text-white">ACUMEN INGENIERÍA S.A.S.</strong> para conducir entrevistas de valoración por pares con paneles interdisciplinarios de expertos. Incluye plantilla lista para la{" "}
+                  <span className="text-gold-400 font-medium">Guía Metodológica de Zonas Potenciales de Recarga de Acuíferos (7 criterios)</span>{" "}
+                  y modo general adaptable a cualquier problema multicriterio.
+                </p>
+
+                <div className="grid sm:grid-cols-3 gap-3 pt-2 text-xs text-zinc-300">
+                  <div className="flex items-start gap-2 bg-zinc-800/70 rounded-lg p-3 border border-zinc-700/70">
+                    <ShieldCheck className="h-4 w-4 text-gold-400 shrink-0 mt-0.5" />
+                    <span>Vector propio exacto, fracciones (1/9 a 9), consistencia CR ≤ 10% e integración AIJ.</span>
+                  </div>
+                  <div className="flex items-start gap-2 bg-zinc-800/70 rounded-lg p-3 border border-zinc-700/70">
+                    <Smartphone className="h-4 w-4 text-gold-400 shrink-0 mt-0.5" />
+                    <span>Portal web para PC, tablet y smartphone con video tutorial MP4 y alertas de plazo.</span>
+                  </div>
+                  <div className="flex items-start gap-2 bg-zinc-800/70 rounded-lg p-3 border border-zinc-700/70">
+                    <FileDown className="h-4 w-4 text-gold-400 shrink-0 mt-0.5" />
+                    <span>Informe auditable (PDF + HVs + pantallazos, Word) y bases en Excel, CSV y JSON.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-4 flex flex-col gap-3">
+                <Link
+                  href="/decision-intelligence-lab/paj"
+                  className="inline-flex justify-center items-center px-6 py-3.5 rounded-lg bg-gold-500 text-zinc-950 font-bold text-sm hover:bg-gold-400 transition-all group"
+                >
+                  Abrir Plataforma PAJ / AHP
+                  <ArrowRight className="ml-2 h-4 w-4 group-hover:translate-x-1 transition-transform" />
+                </Link>
+                <a
+                  href="/paj/tutorial-paj-ahp-acumen.pdf"
+                  download="Tutorial_Diagrama_PAJ_AHP_ACUMEN.pdf"
+                  className="inline-flex justify-center items-center gap-2 px-6 py-3.5 rounded-lg border border-zinc-600 text-white font-semibold text-sm hover:bg-zinc-800 transition-all"
+                >
+                  <FileDown className="h-4 w-4 text-gold-400" />
+                  Descargar Tutorial y Diagrama (PDF)
+                </a>
+                <p className="text-[11px] text-zinc-400 text-center">
+                  El Tutorial PDF incluye el diagrama de flujo completo de los 8 pasos metodológicos.
+                </p>
+              </div>
             </div>
           </div>
         </div>

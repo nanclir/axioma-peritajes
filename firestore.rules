@@ -1,0 +1,461 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — ACUMEN INGENIERÍA S.A.S. (PAJ / AHP Platform)
+// ===============================================================
+//
+// Security & Privacy Compliance:
+// - Strictly enforces tenant/owner isolation and Ley 1581 de 2012 (Colombia)
+//   personal data protection: zero public or cross-user read/write access.
+// - Experts do NOT authenticate directly against Cloud Firestore via the
+//   client SDK. Expert interview submissions are handled exclusively by
+//   server-side Next.js API routes authenticated via secret per-expert tokens
+//   using the Firebase Admin SDK (which bypasses client Security Rules).
+// - Note on Date Fields: `createdAt`, `updatedAt`, and `deadlineIso` follow
+//   the application's ISO 8601 string schema (`StudyRecord` / `ExpertRecord`).
+//   Regex validation enforces ISO 8601 format and length bounds, not calendar
+//   logic; migrating audit timestamps to native Firestore `timestamp` fields
+//   is recommended in a future schema revision to enable `request.time` checks.
+//
+// ---------------------------------------------------------------
+// Collection: paj_studies
+// Document ID: {studyId} (matches document field `id`, 1..128 chars)
+// Access: Authenticated owner ONLY (`resource.data.ownerUid == request.auth.uid`)
+// Client Query Requirement:
+//   - Collection list queries MUST include `where('ownerUid', '==', request.auth.uid)`
+// Fields:
+//   Required:
+//     - id: string (1..128 chars, must match {studyId}, IMMUTABLE)
+//     - code: string (0..64 chars) - traceability code, e.g. "PAJ-2026-001"
+//     - title: string (1..300 chars) - study title
+//     - ownerUid: string (1..128 chars, == request.auth.uid on create, IMMUTABLE)
+//     - clientOrganization: string (0..200 chars) - responsible client entity
+//     - responsiblePerson: string (0..150 chars) - technical coordinator name
+//     - deadlineIso: string (10..64 chars, ISO 8601 format) - study deadline
+//     - expertWeightMode: string ('equal' | 'weighted') - panel weighting mode
+//     - criteria: list (size <= 20, elements validated as Criterion maps)
+//     - createdAt: string (10..64 chars, ISO 8601 format, IMMUTABLE)
+//     - updatedAt: string (10..64 chars, ISO 8601 format)
+//   Optional (from StudyRecord schema):
+//     - responsibleRole: string (0..200 chars)
+//     - templateId: string ('acuiferos_guia' | 'general')
+//     - problemDescription: string (0..5000 chars)
+//     - methodologyContext: string (0..5000 chars)
+//     - studyAreaContext: string (0..5000 chars)
+//     - estimatedMinutes: number (1..600)
+//     - showExpertWeightToExpert: bool
+//     - videoUrl: string (0..500 chars, empty, safe relative path, or https:// URL)
+//     - customVideoFileName: string (0..255 chars)
+//     - experts: list (size <= 50) - embedded expert summaries if mirrored
+//     - auditLog: list (size <= 500) - study audit trail entries
+//
+// ---------------------------------------------------------------
+// Subcollection: paj_studies/{studyId}/experts
+// Document ID: {expertId} (matches document field `id`, 1..128 chars)
+// Access: Authenticated owner of parent `paj_studies/{studyId}` ONLY
+//         (parent document MUST exist; blocks orphaned subcollection access)
+// Fields:
+//   Required:
+//     - id: string (1..128 chars, must match {expertId}, IMMUTABLE)
+//     - code: string (1..32 chars) - e.g. "E1"
+//     - name: string (1..200 chars) - expert full name (PII)
+//     - specialty: string (0..200 chars) - technical discipline
+//     - weightPercent: number (0..100) - panel weight percentage
+//     - status: string ('invited' | 'in_progress' | 'needs_revision' | 'approved')
+//     - token: string (1..256 chars) - secret interview access token
+//   Optional (from ExpertRecord schema):
+//     - email: string (0..254 chars, empty or valid email format, PII)
+//     - expectedFocus: string (0..500 chars)
+//     - deadlineOverride: string (0..64 chars, empty or ISO 8601 format)
+//     - profile: map (ExpertProfile: profession, postgraduate, yearsExperience,
+//                     professionalLicense, organization, bioSummary)
+//     - cvFileName: string (0..255 chars)
+//     - cvStoragePath: string (<= 500 chars, scoped to `estudios/{studyId}/...`)
+//     - cvUploadedBy: string ('admin' | 'expert')
+//     - cvUploadedAt: string (10..64 chars, ISO 8601 format)
+//     - pedagogyConfirmedAt: string (10..64 chars, ISO 8601 format)
+//     - judgments: map (size <= 190, upper-triangular pairwise judgments for n <= 20)
+//     - revisionRounds: int (0..100)
+//     - lastSavedAt: string (10..64 chars, ISO 8601 format)
+//     - submittedAt: string (10..64 chars, ISO 8601 format)
+//     - confirmationHash: string (0..128 chars)
+//     - snapshotStoragePath: string (<= 500 chars, scoped to `estudios/{studyId}/...`)
+//     - snapshotCapturedAt: string (10..64 chars, ISO 8601 format)
+//     - individualResult: map (IndividualAhpResult metrics)
+//     - createdAt: string (10..64 chars, ISO 8601 format, IMMUTABLE if present)
+//     - updatedAt: string (10..64 chars, ISO 8601 format)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated via Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated caller matches a specific UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated caller owns the existing study document
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.ownerUid;
+    }
+
+    // Verify ownerUid on create matches the authenticated caller (prevents ownership spoofing)
+    function uidUnchanged() {
+      return 'ownerUid' in request.resource.data &&
+             request.resource.data.ownerUid is string &&
+             request.resource.data.ownerUid.size() > 0 &&
+             request.resource.data.ownerUid.size() <= 128 &&
+             request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Verify ownerUid is not modified on update (prevents ownership hijacking)
+    function uidNotModified() {
+      return 'ownerUid' in request.resource.data &&
+             request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
+    // Verify caller owns the existing parent study document (blocks orphaned subcollections)
+    function isParentStudyOwner(studyId) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/paj_studies/$(studyId)) &&
+             get(/databases/$(database)/documents/paj_studies/$(studyId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Validate required fields exist in the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Enforce strict schema (rejects arbitrary/extraneous fields)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Verify immutable fields are not modified, added, or removed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate required string field length bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional string field (if present, must be string within bounds)
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validate optional string inside a nested map
+    function isValidOptionalMapString(mapData, field, minLen, maxLen) {
+      return !(field in mapData) ||
+             (mapData[field] is string &&
+              mapData[field].size() >= minLen &&
+              mapData[field].size() <= maxLen);
+    }
+
+    // Validate list type and upper size limit
+    function isValidList(listData, maxSize) {
+      return listData is list && listData.size() <= maxSize;
+    }
+
+    // Validate ISO 8601 date/datetime string format and length bound
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 10 &&
+             dateStr.size() <= 64 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2})?)?$");
+    }
+
+    // Validate optional ISO 8601 date string field on request.resource.data
+    function isValidOptionalDateString(field) {
+      return !(field in request.resource.data) ||
+             isValidDateString(request.resource.data[field]);
+    }
+
+    // Validate email format with RFC 5321 length cap
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate video URL: empty, safe app-relative path (no traversal), or https:// URL
+    function isValidVideoUrl(url) {
+      return url is string &&
+             url.size() <= 500 &&
+             (
+               url == "" ||
+               (url.matches("^/[a-zA-Z0-9._/%-]+$") && !url.matches(".*\\.\\..*")) ||
+               url.matches("^https://.+")
+             );
+    }
+
+    // Helper to validate split path segments for study-scoped storage paths
+    function hasValidStudyPathSegments(parts, studyId) {
+      return parts.size() >= 3 &&
+             parts[0] == 'estudios' &&
+             parts[1] == studyId &&
+             !('..' in parts) &&
+             !('.' in parts) &&
+             !('' in parts);
+    }
+
+    // Validate Cloud Storage path is strictly scoped to `estudios/{studyId}/...` with no traversal
+    function isValidStudyStoragePath(storagePath, studyId) {
+      return storagePath is string &&
+             storagePath.size() > 0 &&
+             storagePath.size() <= 500 &&
+             hasValidStudyPathSegments(storagePath.split('/'), studyId);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    // Validate a single Criterion map inside `criteria`
+    function isValidCriterion(item) {
+      return item is map &&
+             item.keys().hasOnly([
+               'id', 'symbol', 'name', 'unitOrScale', 'direction',
+               'shortDescription', 'pedagogicalDetail', 'component', 'subcomponent'
+             ]) &&
+             item.keys().hasAll(['id', 'symbol', 'name']) &&
+             item.id is string && item.id.size() > 0 && item.id.size() <= 64 &&
+             item.symbol is string && item.symbol.size() > 0 && item.symbol.size() <= 32 &&
+             item.name is string && item.name.size() > 0 && item.name.size() <= 200 &&
+             isValidOptionalMapString(item, 'unitOrScale', 0, 200) &&
+             (!('direction' in item) || (item.direction is string && item.direction in ['higher_better', 'lower_better'])) &&
+             isValidOptionalMapString(item, 'shortDescription', 0, 1000) &&
+             isValidOptionalMapString(item, 'pedagogicalDetail', 0, 3000) &&
+             isValidOptionalMapString(item, 'component', 0, 150) &&
+             isValidOptionalMapString(item, 'subcomponent', 0, 150);
+    }
+
+    // Validate ExpertProfile nested map
+    function isValidExpertProfile(profile) {
+      return profile is map &&
+             profile.keys().hasOnly([
+               'profession', 'postgraduate', 'yearsExperience',
+               'professionalLicense', 'organization', 'bioSummary'
+             ]) &&
+             isValidOptionalMapString(profile, 'profession', 0, 200) &&
+             isValidOptionalMapString(profile, 'postgraduate', 0, 200) &&
+             (!('yearsExperience' in profile) ||
+               (profile.yearsExperience is number &&
+                profile.yearsExperience >= 0 &&
+                profile.yearsExperience <= 100)) &&
+             isValidOptionalMapString(profile, 'professionalLicense', 0, 100) &&
+             isValidOptionalMapString(profile, 'organization', 0, 200) &&
+             isValidOptionalMapString(profile, 'bioSummary', 0, 2000);
+    }
+
+    // Validate IndividualAhpResult nested map
+    function isValidIndividualResult(res) {
+      return res is map &&
+             res.keys().hasOnly([
+               'n', 'matrix', 'fractionMatrix', 'weights', 'approxWeights',
+               'lambdaMax', 'ci', 'ri', 'cr', 'isConsistent', 'topInconsistencies'
+             ]) &&
+             (!('n' in res) || (res.n is int && res.n >= 2 && res.n <= 20)) &&
+             (!('matrix' in res) ||
+               (res.matrix is list && res.matrix.size() <= 20) ||
+               (res.matrix is map && res.matrix.size() <= 20)) &&
+             (!('fractionMatrix' in res) ||
+               (res.fractionMatrix is list && res.fractionMatrix.size() <= 20) ||
+               (res.fractionMatrix is map && res.fractionMatrix.size() <= 20)) &&
+             (!('weights' in res) || isValidList(res.weights, 20)) &&
+             (!('approxWeights' in res) || isValidList(res.approxWeights, 20)) &&
+             (!('lambdaMax' in res) || (res.lambdaMax is number && res.lambdaMax >= 0)) &&
+             (!('ci' in res) || (res.ci is number && res.ci >= 0)) &&
+             (!('ri' in res) || (res.ri is number && res.ri >= 0)) &&
+             (!('cr' in res) || (res.cr is number && res.cr >= 0)) &&
+             (!('isConsistent' in res) || res.isConsistent is bool) &&
+             (!('topInconsistencies' in res) || isValidList(res.topInconsistencies, 20));
+    }
+
+    // Full schema & constraint validator for `paj_studies/{studyId}`
+    function isValidStudy(studyId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+               'id', 'code', 'title', 'ownerUid', 'clientOrganization',
+               'responsiblePerson', 'responsibleRole', 'templateId',
+               'problemDescription', 'methodologyContext', 'studyAreaContext',
+               'deadlineIso', 'estimatedMinutes', 'expertWeightMode',
+               'showExpertWeightToExpert', 'videoUrl', 'customVideoFileName',
+               'criteria', 'experts', 'auditLog', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'code', 'title', 'ownerUid', 'clientOrganization',
+               'responsiblePerson', 'deadlineIso', 'expertWeightMode',
+               'criteria', 'createdAt', 'updatedAt'
+             ]) &&
+             // Required field checks
+             validStringLength('id', 1, 128) &&
+             data.id == studyId &&
+             validStringLength('code', 0, 64) &&
+             validStringLength('title', 1, 300) &&
+             validStringLength('ownerUid', 1, 128) &&
+             validStringLength('clientOrganization', 0, 200) &&
+             validStringLength('responsiblePerson', 0, 150) &&
+             isValidDateString(data.deadlineIso) &&
+             data.expertWeightMode is string &&
+             data.expertWeightMode in ['equal', 'weighted'] &&
+             isValidList(data.criteria, 20) &&
+             (data.criteria.size() == 0 ||
+               (isValidCriterion(data.criteria[0]) &&
+                isValidCriterion(data.criteria[data.criteria.size() - 1]))) &&
+             isValidDateString(data.createdAt) &&
+             isValidDateString(data.updatedAt) &&
+             // Optional StudyRecord field checks
+             isValidOptionalString('responsibleRole', 0, 200) &&
+             (!('templateId' in data) ||
+               (data.templateId is string && data.templateId in ['acuiferos_guia', 'general'])) &&
+             isValidOptionalString('problemDescription', 0, 5000) &&
+             isValidOptionalString('methodologyContext', 0, 5000) &&
+             isValidOptionalString('studyAreaContext', 0, 5000) &&
+             (!('estimatedMinutes' in data) ||
+               (data.estimatedMinutes is number &&
+                data.estimatedMinutes >= 1 &&
+                data.estimatedMinutes <= 600)) &&
+             (!('showExpertWeightToExpert' in data) ||
+               data.showExpertWeightToExpert is bool) &&
+             (!('videoUrl' in data) || isValidVideoUrl(data.videoUrl)) &&
+             isValidOptionalString('customVideoFileName', 0, 255) &&
+             (!('experts' in data) || isValidList(data.experts, 50)) &&
+             (!('auditLog' in data) || isValidList(data.auditLog, 500));
+    }
+
+    // Full schema & constraint validator for `paj_studies/{studyId}/experts/{expertId}`
+    function isValidExpert(studyId, expertId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+               'id', 'code', 'name', 'email', 'specialty', 'expectedFocus',
+               'weightPercent', 'token', 'status', 'deadlineOverride',
+               'profile', 'cvFileName', 'cvStoragePath', 'cvUploadedBy',
+               'cvUploadedAt', 'pedagogyConfirmedAt', 'judgments',
+               'revisionRounds', 'lastSavedAt', 'submittedAt',
+               'confirmationHash', 'snapshotStoragePath', 'snapshotCapturedAt',
+               'individualResult', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'id', 'code', 'name', 'specialty', 'weightPercent', 'status', 'token'
+             ]) &&
+             // Required field checks
+             validStringLength('id', 1, 128) &&
+             data.id == expertId &&
+             validStringLength('code', 1, 32) &&
+             validStringLength('name', 1, 200) &&
+             validStringLength('specialty', 0, 200) &&
+             data.weightPercent is number &&
+             data.weightPercent >= 0 &&
+             data.weightPercent <= 100 &&
+             data.status is string &&
+             data.status in ['invited', 'in_progress', 'needs_revision', 'approved'] &&
+             validStringLength('token', 1, 256) &&
+             // Optional ExpertRecord field checks
+             (!('email' in data) ||
+               (data.email is string && (data.email == "" || isValidEmail(data.email)))) &&
+             isValidOptionalString('expectedFocus', 0, 500) &&
+             (!('deadlineOverride' in data) ||
+               (data.deadlineOverride is string &&
+                (data.deadlineOverride == "" || isValidDateString(data.deadlineOverride)))) &&
+             (!('profile' in data) || isValidExpertProfile(data.profile)) &&
+             isValidOptionalString('cvFileName', 0, 255) &&
+             (!('cvStoragePath' in data) ||
+               isValidStudyStoragePath(data.cvStoragePath, studyId)) &&
+             (!('cvUploadedBy' in data) ||
+               (data.cvUploadedBy is string && data.cvUploadedBy in ['admin', 'expert'])) &&
+             isValidOptionalDateString('cvUploadedAt') &&
+             isValidOptionalDateString('pedagogyConfirmedAt') &&
+             (!('judgments' in data) ||
+               (data.judgments is map && data.judgments.size() <= 190)) &&
+             (!('revisionRounds' in data) ||
+               (data.revisionRounds is int &&
+                data.revisionRounds >= 0 &&
+                data.revisionRounds <= 100)) &&
+             isValidOptionalDateString('lastSavedAt') &&
+             isValidOptionalDateString('submittedAt') &&
+             isValidOptionalString('confirmationHash', 0, 128) &&
+             (!('snapshotStoragePath' in data) ||
+               isValidStudyStoragePath(data.snapshotStoragePath, studyId)) &&
+             isValidOptionalDateString('snapshotCapturedAt') &&
+             (!('individualResult' in data) ||
+               isValidIndividualResult(data.individualResult)) &&
+             isValidOptionalDateString('createdAt') &&
+             isValidOptionalDateString('updatedAt');
+    }
+
+    // Enforce valid expert workflow state transitions on update
+    function isValidExpertStatusTransition() {
+      let prev = resource.data.status;
+      let next = request.resource.data.status;
+      return prev == next ||
+             (prev == 'invited' && next in ['in_progress', 'needs_revision', 'approved']) ||
+             (prev == 'in_progress' && next in ['needs_revision', 'approved']) ||
+             (prev == 'needs_revision' && next in ['in_progress', 'approved']) ||
+             (prev == 'approved' && next == 'needs_revision');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // PAJ / AHP Studies (strictly owner-scoped; confidential client & PII data)
+    match /paj_studies/{studyId} {
+      allow read: if isDocOwner();
+
+      allow create: if isAuthenticated() &&
+                       uidUnchanged() &&
+                       isValidStudy(studyId);
+
+      allow update: if isDocOwner() &&
+                       uidNotModified() &&
+                       areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt']) &&
+                       isValidStudy(studyId);
+
+      allow delete: if isDocOwner();
+
+      // Experts Subcollection
+      // Direct client SDK access is restricted solely to the parent study owner.
+      // Expert evaluation submissions use server-side Next.js API routes via Firebase Admin SDK.
+      match /experts/{expertId} {
+        allow read: if isParentStudyOwner(studyId);
+
+        allow create: if isParentStudyOwner(studyId) &&
+                         isValidExpert(studyId, expertId);
+
+        allow update: if isParentStudyOwner(studyId) &&
+                         areImmutableFieldsUnchanged(['id']) &&
+                         (!('createdAt' in resource.data) ||
+                           areImmutableFieldsUnchanged(['createdAt'])) &&
+                         isValidExpert(studyId, expertId) &&
+                         isValidExpertStatusTransition();
+
+        allow delete: if isParentStudyOwner(studyId);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny-All Catch-All Rule
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
