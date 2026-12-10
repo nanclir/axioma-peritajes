@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { ExpertRecord, StudyRecord } from "./types";
 import { PajRepository } from "./storage/repository";
 
@@ -12,18 +13,41 @@ const FALLBACK_GEMINI_MODELS = [
   "gemini-flash-latest",
   "gemini-3-flash-preview",
   "gemini-2.5-flash",
-  "gemini-2.5-pro",
 ];
-const MAX_INLINE_PDF_BYTES = 14 * 1024 * 1024; // 14 MB (under Gemini 20 MB inline payload limit)
+const MAX_INLINE_PDF_BYTES = 14 * 1024 * 1024;
+const MAX_PDF_PAGES_FOR_AI = 8;
 
 /**
- * Consulta dinámicamente los modelos activos en la cuenta de Gemini API para evitar errores
+ * Recorta PDFs extensos (ej. hojas de vida académicas de 30–50 páginas) a sus primeras 8 páginas
+ * con pdf-lib (~90 ms), donde se concentran perfil, títulos, trayectoria y experiencia principal,
+ * evitando timeouts en funciones serverless al procesarlos con Gemini.
+ */
+async function trimPdfForGemini(pdfBuffer: Buffer): Promise<{ buffer: Buffer; totalPages: number; keptPages: number }> {
+  try {
+    const src = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+    const totalPages = src.getPageCount();
+    if (totalPages <= MAX_PDF_PAGES_FOR_AI) {
+      return { buffer: pdfBuffer, totalPages, keptPages: totalPages };
+    }
+    const out = await PDFDocument.create();
+    const indices = Array.from({ length: MAX_PDF_PAGES_FOR_AI }, (_, i) => i);
+    const copied = await out.copyPages(src, indices);
+    copied.forEach((p) => out.addPage(p));
+    const bytes = await out.save();
+    return { buffer: Buffer.from(bytes), totalPages, keptPages: MAX_PDF_PAGES_FOR_AI };
+  } catch {
+    return { buffer: pdfBuffer, totalPages: 0, keptPages: 0 };
+  }
+}
+
+/**
+ * Consulta dinámicamente los modelos Flash activos en la cuenta de Gemini API para evitar errores
  * cuando Google retira versiones anteriores (ej. transición 2.5 -> 3.x).
  */
 async function resolveAvailableGeminiModels(apiKey: string): Promise<string[]> {
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(apiKey)}`,
       { signal: controller.signal }
@@ -33,7 +57,7 @@ async function resolveAvailableGeminiModels(apiKey: string): Promise<string[]> {
 
     const data = await res.json();
     const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = data?.models || [];
-    const excluded = /(embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|vision|exp-image|gemma)/i;
+    const excluded = /(embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|vision|exp-image|gemma|thinking)/i;
 
     const usable = rawModels
       .filter(
@@ -49,20 +73,20 @@ async function resolveAvailableGeminiModels(apiKey: string): Promise<string[]> {
 
     const scoreModel = (id: string): number => {
       let score = 0;
-      if (id === "gemini-flash-latest") score += 1000;
+      if (id === "gemini-flash-latest") score += 1200;
       const verMatch = id.match(/^gemini-(\d+)(?:\.(\d+))?/i);
       if (verMatch) {
         score += Number(verMatch[1]) * 100 + Number(verMatch[2] || 0) * 10;
       }
-      if (/flash/i.test(id)) score += 40;
-      if (/lite/i.test(id)) score -= 8;
-      if (/preview/i.test(id)) score -= 3;
-      if (/pro/i.test(id)) score += 15;
+      if (/flash/i.test(id)) score += 300;
+      if (/lite/i.test(id)) score += 10; // flash-lite es muy rápido en serverless
+      if (/pro/i.test(id)) score -= 50; // pro suele ser más lento y puede agotar tiempo
+      if (/preview/i.test(id)) score -= 5;
       return score;
     };
 
     const sorted = [...new Set(usable)].sort((a, b) => scoreModel(b) - scoreModel(a));
-    return sorted.slice(0, 6);
+    return sorted.slice(0, 3);
   } catch {
     return FALLBACK_GEMINI_MODELS;
   }
@@ -188,21 +212,31 @@ export async function generateCvRelevanceSummary(params: {
     profileContext,
   ].join("\n");
 
-  const pdfBase64 = pdfBuffer.toString("base64");
+  const trimmed = await trimPdfForGemini(pdfBuffer);
+  const pdfBase64 = trimmed.buffer.toString("base64");
   const errors: string[] = [];
+  const startedAt = Date.now();
   const candidateModels = await resolveAvailableGeminiModels(apiKey);
 
   for (const model of candidateModels) {
+    // Respetar presupuesto total <= 42 s para no agotar el límite de 60 s en Vercel
+    const remainingMs = 42000 - (Date.now() - startedAt);
+    if (remainingMs < 6000) {
+      errors.push("Tiempo límite total alcanzado antes de probar más modelos");
+      break;
+    }
+
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 40000);
+      const attemptTimeout = Math.min(18000, remainingMs);
+      const timer = setTimeout(() => controller.abort(), attemptTimeout);
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey
       )}`;
 
       const generationConfig: Record<string, unknown> = {
         temperature: 0.25,
-        maxOutputTokens: 2500,
+        maxOutputTokens: 2048,
       };
 
       const res = await fetch(endpoint, {
