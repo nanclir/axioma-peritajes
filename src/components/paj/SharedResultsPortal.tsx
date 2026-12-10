@@ -116,21 +116,14 @@ export default function SharedResultsPortal({ shareToken }: { shareToken: string
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
-      {/* Barra superior privada de solo lectura */}
+      {/* Barra superior institucional de solo lectura */}
       <header className="bg-white border-b border-zinc-200 sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <svg viewBox="0 0 36 36" className="h-7 w-7 shrink-0" aria-hidden="true">
-              <polygon
-                points="18,2 32,10 32,26 18,34 4,26 4,10"
-                fill="none"
-                stroke="#18181B"
-                strokeWidth="2.8"
-              />
-            </svg>
+            <div className="h-7 w-1.5 rounded-full bg-gold-500 shrink-0" aria-hidden="true" />
             <div className="leading-tight truncate">
-              <div className="font-heading font-bold text-sm text-zinc-900 tracking-wide">
-                ACUMEN INGENIERÍA
+              <div className="font-heading font-bold text-sm text-zinc-900 tracking-wide truncate">
+                {study.clientOrganization}
               </div>
               <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                 Portal de Entrega de Resultados • PAJ / AHP
@@ -341,9 +334,9 @@ export default function SharedResultsPortal({ shareToken }: { shareToken: string
           </div>
         )}
 
-        {/* Pie legal de plataforma */}
-        <footer className="text-center text-[11px] text-zinc-500 pt-2">
-          Plataforma PAJ / AHP — Software propiedad intelectual de <strong>ACUMEN INGENIERÍA S.A.S.</strong> • Los informes no llevan firma de ACUMEN; la responsabilidad técnica del estudio corresponde a {study.clientOrganization}.
+        {/* Pie discreto de software */}
+        <footer className="text-center text-[11px] text-zinc-400 pt-2">
+          Estudio bajo responsabilidad de <strong className="text-zinc-600">{study.clientOrganization}</strong> • Procesado con software PAJ / AHP de ACUMEN.
         </footer>
       </div>
     </div>

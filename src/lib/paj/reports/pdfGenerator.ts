@@ -89,10 +89,12 @@ class ReportPdfBuilder {
   pageHeight = 792;
   margin = 46;
   studyCode: string;
+  clientOrganization: string;
 
-  constructor(doc: PDFDocument, studyCode: string) {
+  constructor(doc: PDFDocument, studyCode: string, clientOrganization: string) {
     this.doc = doc;
     this.studyCode = safePdfText(studyCode);
+    this.clientOrganization = safePdfText(clientOrganization);
   }
 
   async init() {
@@ -106,9 +108,9 @@ class ReportPdfBuilder {
     this.pageHeight = landscape ? 612 : 792;
     this.page = this.doc.addPage([this.pageWidth, this.pageHeight]);
     this.y = this.pageHeight - this.margin - 18;
-    // Encabezado sutil
+    // Encabezado institucional de la entidad responsable del estudio
     this.page.drawText(
-      safePdfText(`${this.studyCode}  |  Informe PAJ/AHP (Software propiedad de ACUMEN INGENIERÍA S.A.S.)`),
+      safePdfText(`${this.studyCode}  |  ${this.clientOrganization} — Informe PAJ / AHP`),
       { x: this.margin, y: this.pageHeight - 28, size: 7.5, font: this.fontRegular, color: ZINC_500 }
     );
     this.page.drawLine({
@@ -331,26 +333,26 @@ export async function generateFullPdfReport(
 ): Promise<Buffer> {
   const doc = await PDFDocument.create();
   doc.setTitle(safePdfText(`Informe PAJ/AHP - ${study.title}`));
-  doc.setCreator("Plataforma PAJ/AHP — ACUMEN INGENIERÍA S.A.S.");
-  doc.setProducer("ACUMEN Decision Intelligence Lab");
+  doc.setAuthor(safePdfText(study.clientOrganization));
+  doc.setCreator("Software PAJ/AHP (ACUMEN)");
+  doc.setProducer("Software PAJ/AHP (ACUMEN)");
 
-  const b = new ReportPdfBuilder(doc, study.code);
+  const b = new ReportPdfBuilder(doc, study.code, study.clientOrganization);
   await b.init();
 
   const approvedExperts = study.experts.filter((e) => e.status === "approved" && e.individualResult);
 
   // =========================================================================
-  // PORTADA
+  // PORTADA INSTITUCIONAL DE LA ENTIDAD RESPONSABLE
   // =========================================================================
   const cover = doc.addPage([612, 792]);
-  // Banda superior corporativa ACUMEN
   cover.drawRectangle({ x: 0, y: 615, width: 612, height: 177, color: ZINC_900 });
   cover.drawRectangle({ x: 0, y: 610, width: 612, height: 5, color: GOLD });
 
-  cover.drawText("PLATAFORMA PAJ / AHP  |  DECISION INTELLIGENCE LAB", {
+  cover.drawText(safePdfText(study.clientOrganization.toUpperCase()), {
     x: 46,
     y: 745,
-    size: 9.5,
+    size: 10.5,
     font: b.fontBold,
     color: GOLD,
   });
@@ -388,8 +390,8 @@ export async function generateFullPdfReport(
   cy -= 18;
   cover.drawRectangle({ x: 46, y: cy - 110, width: 520, height: 120, color: SLATE_100, borderColor: SLATE_200, borderWidth: 1 });
   const metaItems = [
-    ["Entidad / Usuario Responsable:", study.clientOrganization],
-    ["Responsable Técnico del Estudio:", `${study.responsiblePerson} (${study.responsibleRole})`],
+    ["Entidad Responsable:", study.clientOrganization],
+    ["Responsable Técnico:", `${study.responsiblePerson} (${study.responsibleRole})`],
     ["Criterios / Expertos Aprobados:", `${study.criteria.length} criterios | ${approvedExperts.length} de ${study.experts.length} expertos aprobados`],
     ["Ponderación del Panel:", study.expertWeightMode === "equal" ? "Igualitaria" : "Diferenciada por experto"],
     ["Fecha de Generación (Colombia):", formatDateCol(new Date().toISOString())],
@@ -397,29 +399,23 @@ export async function generateFullPdfReport(
   let my = cy - 10;
   for (const [k, v] of metaItems) {
     cover.drawText(safePdfText(k), { x: 60, y: my, size: 9, font: b.fontBold, color: ZINC_700 });
-    cover.drawText(safePdfText(v), { x: 225, y: my, size: 9, font: b.fontRegular, color: ZINC_900 });
+    const valClipped = safePdfText(v).slice(0, 74);
+    cover.drawText(valClipped, { x: 215, y: my, size: 8.8, font: b.fontRegular, color: ZINC_900 });
     my -= 20;
   }
 
-  // Cláusula obligatoria de Propiedad Intelectual y No Firma de ACUMEN
-  cover.drawRectangle({ x: 46, y: 95, width: 520, height: 138, color: WHITE, borderColor: GOLD, borderWidth: 1.5 });
-  cover.drawText("PROPIEDAD INTELECTUAL DEL SOFTWARE Y ALCANCE DE RESPONSABILIDAD", {
-    x: 60,
-    y: 214,
-    size: 8.5,
-    font: b.fontBold,
-    color: ZINC_900,
-  });
-  const disclaimerLines = wrapLines(
-    "Este informe ha sido generado mediante la Plataforma PAJ/AHP, software de propiedad intelectual de ACUMEN INGENIERÍA S.A.S. ACUMEN INGENIERÍA S.A.S. garantiza la exactitud del motor matemático conforme al método de T.L. Saaty, pero NO firma, suscribe ni asume responsabilidad técnica o jurídica sobre el contenido de este estudio. La definición del problema, los criterios, la selección e idoneidad del panel de expertos, la veracidad de las hojas de vida, los juicios emitidos y las decisiones derivadas son responsabilidad exclusiva de la entidad o persona usuaria del software.",
-    b.fontRegular,
-    8.5,
-    492
+  // Nota sutil de software al pie de la portada
+  cover.drawLine({ start: { x: 46, y: 68 }, end: { x: 566, y: 68 }, thickness: 0.5, color: SLATE_200 });
+  const subtleNote = wrapLines(
+    `Procesado con software PAJ/AHP de ACUMEN. La definición metodológica, conformación del panel, juicios expertos y resultados de este estudio son responsabilidad exclusiva de ${study.clientOrganization}.`,
+    b.fontItalic,
+    7.5,
+    520
   );
-  let dy = 196;
-  for (const line of disclaimerLines) {
-    cover.drawText(line, { x: 60, y: dy, size: 8.5, font: b.fontRegular, color: ZINC_700 });
-    dy -= 12.5;
+  let dy = 54;
+  for (const line of subtleNote) {
+    cover.drawText(line, { x: 46, y: dy, size: 7.5, font: b.fontItalic, color: ZINC_500 });
+    dy -= 10;
   }
 
   // =========================================================================
@@ -765,14 +761,14 @@ export async function generateFullPdfReport(
   );
 
   b.drawParagraph(
-    "CLÁUSULA DE PROPIEDAD INTELECTUAL Y RESPONSABILIDAD: Este documento ha sido generado mediante la Plataforma PAJ/AHP, software propiedad de ACUMEN INGENIERÍA S.A.S. Este informe NO va firmado por ACUMEN INGENIERÍA S.A.S. La entidad o persona usuaria que ejecutó el estudio asume la responsabilidad exclusiva sobre la selección de criterios, conformación del panel de expertos, autenticidad de las hojas de vida y aplicación técnica de los resultados.",
-    { bold: true, size: 8.5, color: ZINC_900, spaceAfter: 18 }
+    `El presente informe técnico y los resultados del proceso multicriterio corresponden a ${study.clientOrganization}.`,
+    { size: 9, color: ZINC_700, spaceAfter: 18 }
   );
 
   b.ensureSpace(95);
   b.page.drawLine({
     start: { x: b.margin, y: b.y - 35 },
-    end: { x: b.margin + 260, y: b.y - 35 },
+    end: { x: b.margin + 280, y: b.y - 35 },
     thickness: 1,
     color: ZINC_900,
   });
@@ -783,19 +779,19 @@ export async function generateFullPdfReport(
     font: b.fontBold,
     color: ZINC_900,
   });
-  b.page.drawText(safePdfText(`${study.responsibleRole} — ${study.clientOrganization}`), {
+  b.page.drawText(safePdfText(study.responsibleRole), {
     x: b.margin,
     y: b.y - 64,
-    size: 9,
+    size: 8.8,
     font: b.fontRegular,
     color: ZINC_700,
   });
-  b.page.drawText("Responsable del Estudio / Usuario del Software (No firmado por ACUMEN INGENIERÍA S.A.S.)", {
+  b.page.drawText(safePdfText(study.clientOrganization), {
     x: b.margin,
     y: b.y - 78,
-    size: 7.5,
-    font: b.fontItalic,
-    color: ZINC_500,
+    size: 8.8,
+    font: b.fontBold,
+    color: ZINC_700,
   });
   b.y -= 105;
 
@@ -874,11 +870,11 @@ export async function generateFullPdfReport(
     if (idx === 0) return; // portada sin pie de número
     const { width } = p.getSize();
     p.drawText(
-      safePdfText(`Página ${idx + 1} de ${pages.length}  |  Software propiedad de ACUMEN INGENIERÍA S.A.S. (Sin firma de ACUMEN)`),
+      safePdfText(`Página ${idx + 1} de ${pages.length}  |  Procesado con software PAJ/AHP de ACUMEN`),
       {
         x: 46,
         y: 18,
-        size: 7.2,
+        size: 7,
         font: b.fontRegular,
         color: ZINC_500,
       }

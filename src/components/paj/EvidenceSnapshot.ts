@@ -61,7 +61,11 @@ export function renderEvidenceSnapshotPng(input: SnapshotInput): string {
 
   ctx.fillStyle = "#D4AF37";
   ctx.font = "bold 14px system-ui, -apple-system, sans-serif";
-  ctx.fillText("COMPROBANTE VISUAL DE VALORACIÓN EXPERTO  |  PLATAFORMA PAJ / AHP (T.L. SAATY)", 40, 36);
+  ctx.fillText(
+    `${input.clientOrganization.toUpperCase().slice(0, 56)}  |  COMPROBANTE DE VALORACIÓN EXPERTO (PAJ / AHP)`,
+    40,
+    36
+  );
 
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "bold 22px system-ui, -apple-system, sans-serif";
@@ -188,7 +192,7 @@ export function renderEvidenceSnapshotPng(input: SnapshotInput): string {
   ctx.fillStyle = "#71717A";
   ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillText(
-    "Evidencia generada automáticamente por la Plataforma PAJ/AHP — Software propiedad de ACUMEN INGENIERÍA S.A.S. (Documento sin firma de ACUMEN; responsabilidad del usuario del estudio).",
+    `Comprobante generado automáticamente • Procesado con software PAJ/AHP de ACUMEN • Estudio bajo responsabilidad de ${input.clientOrganization}.`,
     40,
     height - 24
   );

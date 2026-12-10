@@ -90,15 +90,26 @@ export async function generateDocxReport(
   const approvedExperts = study.experts.filter((e) => e.status === "approved" && e.individualResult);
 
   const children: (Paragraph | Table)[] = [
-    // Portada
+    // Portada institucional
+    new Paragraph({
+      spacing: { after: 80 },
+      children: [
+        new TextRun({
+          text: study.clientOrganization.toUpperCase(),
+          bold: true,
+          size: 22,
+          color: "CA8A04",
+        }),
+      ],
+    }),
     new Paragraph({
       spacing: { after: 120 },
       children: [
         new TextRun({
           text: "INFORME TÉCNICO DE VALORACIÓN MULTICRITERIO — MÉTODO SUBJETIVO PAJ / AHP (T.L. SAATY)",
           bold: true,
-          size: 20,
-          color: "CA8A04",
+          size: 18,
+          color: "52525B",
         }),
       ],
     }),
@@ -110,7 +121,7 @@ export async function generateDocxReport(
     new Paragraph({
       spacing: { after: 80 },
       children: [
-        new TextRun({ text: "Entidad / Usuario Responsable del Estudio: ", bold: true }),
+        new TextRun({ text: "Entidad Responsable del Estudio: ", bold: true }),
         new TextRun({ text: study.clientOrganization }),
       ],
     }),
@@ -118,32 +129,14 @@ export async function generateDocxReport(
       spacing: { after: 80 },
       children: [
         new TextRun({ text: "Responsable Técnico: ", bold: true }),
-        new TextRun({ text: `${study.responsiblePerson} (${study.responsibleRole})` }),
+        new TextRun({ text: `${study.responsiblePerson} — ${study.responsibleRole}` }),
       ],
     }),
     new Paragraph({
-      spacing: { after: 80 },
+      spacing: { after: 200 },
       children: [
         new TextRun({ text: "Código de Trazabilidad: ", bold: true }),
         new TextRun({ text: `${study.code}  |  Fecha de generación: ${formatDateCol(new Date().toISOString())}` }),
-      ],
-    }),
-    new Paragraph({
-      spacing: { before: 160, after: 260 },
-      shading: { type: ShadingType.CLEAR, color: "auto", fill: "F8FAFC" },
-      children: [
-        new TextRun({
-          text: "AVISO DE PROPIEDAD INTELECTUAL Y RESPONSABILIDAD: ",
-          bold: true,
-          size: 18,
-          color: "18181B",
-        }),
-        new TextRun({
-          text: "Este informe ha sido generado mediante la Plataforma PAJ/AHP, software de propiedad intelectual de ACUMEN INGENIERÍA S.A.S. ACUMEN INGENIERÍA S.A.S. no firma ni avala los juicios de valor ni las conclusiones del presente estudio. La definición del problema, los criterios evaluados, la conformación e idoneidad del panel de expertos, la veracidad de las hojas de vida adjuntas y las decisiones técnicas o jurídicas derivadas son responsabilidad exclusiva de la entidad o persona usuaria del software.",
-          size: 18,
-          italics: true,
-          color: "3F3F46",
-        }),
       ],
     }),
 
@@ -497,7 +490,7 @@ export async function generateDocxReport(
     );
   }
 
-  // Sección 6: Firma del Responsable (NO ACUMEN)
+  // Sección 6: Firma del Responsable Institucional
   children.push(
     new Paragraph({
       heading: HeadingLevel.HEADING_1,
@@ -508,13 +501,14 @@ export async function generateDocxReport(
       spacing: { after: 200 },
       children: [
         new TextRun({
-          text: "El presente reporte fue procesado mediante la Plataforma PAJ/AHP, software propiedad de ACUMEN INGENIERÍA S.A.S. Este documento NO lleva firma de ACUMEN INGENIERÍA S.A.S.; la validación y firma corresponde exclusivamente a la entidad o persona usuaria responsable del estudio:",
+          text: `El presente informe técnico y la responsabilidad metodológica de los insumos, selección del panel experto y resultados corresponden exclusivamente a ${study.clientOrganization}:`,
         }),
       ],
     }),
     new Paragraph({ spacing: { before: 300, after: 40 }, children: [new TextRun({ text: "____________________________________________________" })] }),
     new Paragraph({ children: [new TextRun({ text: study.responsiblePerson, bold: true })] }),
-    new Paragraph({ children: [new TextRun({ text: `${study.responsibleRole} — ${study.clientOrganization}` })] })
+    new Paragraph({ children: [new TextRun({ text: study.responsibleRole })] }),
+    new Paragraph({ children: [new TextRun({ text: study.clientOrganization, bold: true })] })
   );
 
   const doc = new Document({
@@ -527,7 +521,7 @@ export async function generateDocxReport(
                 alignment: AlignmentType.RIGHT,
                 children: [
                   new TextRun({
-                    text: `${study.code} | Procesado con Plataforma PAJ/AHP (Software propiedad de ACUMEN INGENIERÍA S.A.S.)`,
+                    text: `${study.code} | ${study.clientOrganization} — Informe PAJ / AHP`,
                     size: 16,
                     color: "71717A",
                   }),
@@ -542,10 +536,10 @@ export async function generateDocxReport(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 children: [
-                  new TextRun({ text: "Página ", size: 16, color: "71717A" }),
-                  new TextRun({ children: [PageNumber.CURRENT], size: 16, color: "71717A" }),
-                  new TextRun({ text: " de ", size: 16, color: "71717A" }),
-                  new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: "71717A" }),
+                  new TextRun({ text: "Procesado con software PAJ/AHP de ACUMEN  •  Página ", size: 14, color: "9CA3AF" }),
+                  new TextRun({ children: [PageNumber.CURRENT], size: 14, color: "9CA3AF" }),
+                  new TextRun({ text: " de ", size: 14, color: "9CA3AF" }),
+                  new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 14, color: "9CA3AF" }),
                 ],
               }),
             ],

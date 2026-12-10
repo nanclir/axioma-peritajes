@@ -51,7 +51,7 @@ export async function generateExcelReport(
   collective: CollectiveAhpResult | null
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Plataforma PAJ/AHP — ACUMEN INGENIERÍA S.A.S.";
+  wb.creator = study.clientOrganization;
   wb.created = new Date();
 
   const approvedExperts = study.experts.filter((e) => e.status === "approved" && e.individualResult);
@@ -60,13 +60,14 @@ export async function generateExcelReport(
   // HOJA 1: 01_Resumen_Pesos_PAJ
   // =========================================================================
   const s1 = wb.addWorksheet("01_Resumen_Pesos_PAJ");
-  s1.addRow(["PLATAFORMA PAJ / AHP — SOFTWARE PROPIEDAD DE ACUMEN INGENIERÍA S.A.S."]);
+  s1.addRow([`${study.clientOrganization.toUpperCase()} — VALORACIÓN MULTICRITERIO PAJ / AHP (T.L. SAATY)`]);
   s1.getRow(1).font = { bold: true, size: 12, color: { argb: "FF18181B" } };
   s1.addRow([`Estudio: ${study.title}`]);
-  s1.addRow([`Código de trazabilidad: ${study.code} | Entidad ejecutora responsable: ${study.clientOrganization}`]);
+  s1.addRow([`Código de trazabilidad: ${study.code} | Responsable: ${study.responsiblePerson} (${study.responsibleRole})`]);
   s1.addRow([
-    "Nota de responsabilidad: Software propiedad de ACUMEN INGENIERÍA S.A.S. Este reporte no va firmado por ACUMEN; la responsabilidad de los datos y decisiones recae en el usuario del software.",
+    `Procesado con software PAJ/AHP de ACUMEN. Estudio bajo responsabilidad exclusiva de ${study.clientOrganization}.`,
   ]);
+  s1.getRow(4).font = { italic: true, size: 9, color: { argb: "FF71717A" } };
   s1.addRow([]);
 
   const h1 = s1.addRow([
@@ -504,10 +505,9 @@ export function generateJsonExport(
   return JSON.stringify(
     {
       softwareMetadata: {
-        product: "Plataforma PAJ / AHP (Método de T.L. Saaty)",
-        intellectualProperty: "ACUMEN INGENIERÍA S.A.S.",
-        responsibilityNotice:
-          "Software propiedad de ACUMEN INGENIERÍA S.A.S. Este reporte no es firmado por ACUMEN; el responsable de los insumos, juicios y decisiones es el usuario ejecutor del estudio.",
+        product: "Software PAJ / AHP (T.L. Saaty)",
+        softwareOwner: "ACUMEN",
+        studyOwner: study.clientOrganization,
         exportedAt: new Date().toISOString(),
       },
       study: {

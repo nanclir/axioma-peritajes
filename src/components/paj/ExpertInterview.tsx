@@ -432,24 +432,17 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
-      {/* Barra superior aislada exclusiva para el experto (sin enlaces a consola admin ni menús externos) */}
+      {/* Barra superior aislada institucional de la entidad responsable */}
       <header className="bg-white border-b border-zinc-200 sticky top-0 z-30">
         <div className="max-w-4xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <svg viewBox="0 0 36 36" className="h-7 w-7 shrink-0" aria-hidden="true">
-              <polygon
-                points="18,2 32,10 32,26 18,34 4,26 4,10"
-                fill="none"
-                stroke="#18181B"
-                strokeWidth="2.8"
-              />
-            </svg>
+            <div className="h-7 w-1.5 rounded-full bg-gold-500 shrink-0" aria-hidden="true" />
             <div className="leading-tight truncate">
-              <div className="font-heading font-bold text-sm text-zinc-900 tracking-wide">
-                ACUMEN INGENIERÍA
+              <div className="font-heading font-bold text-sm text-zinc-900 tracking-wide truncate">
+                {study.clientOrganization}
               </div>
               <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                Portal Privado del Experto • PAJ / AHP
+                Portal Privado del Experto • Valoración PAJ / AHP
               </div>
             </div>
           </div>
@@ -1337,9 +1330,9 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
           </div>
         )}
 
-        {/* Pie legal de plataforma */}
-        <footer className="text-center text-[11px] text-zinc-500 pt-4">
-          Plataforma PAJ / AHP — Software propiedad intelectual de <strong>ACUMEN INGENIERÍA S.A.S.</strong> • Responsabilidad técnica del estudio a cargo de {study.clientOrganization}.
+        {/* Pie discreto de software */}
+        <footer className="text-center text-[11px] text-zinc-400 pt-4">
+          Estudio bajo responsabilidad de <strong className="text-zinc-600">{study.clientOrganization}</strong> • Procesado con software PAJ / AHP de ACUMEN.
         </footer>
       </div>
     </div>
