@@ -372,8 +372,8 @@ export default function AdminDashboard() {
       });
       showNotice(
         data.expert?.cvSummarySource === "gemini"
-          ? "Resumen de pertinencia generado con Gemini IA."
-          : "Resumen de pertinencia actualizado."
+          ? "Resumen ejecutivo ampliado generado con Gemini IA."
+          : `Resumen automático de respaldo (${data.summaryDiagnostic || "revisar GEMINI_API_KEY en Vercel"}).`
       );
     } catch (err) {
       showNotice(err instanceof Error ? err.message : "Error generando resumen.");

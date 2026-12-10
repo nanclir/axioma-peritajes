@@ -5,6 +5,7 @@ import { generateCvRelevanceSummary } from "@/lib/paj/cvSummarizer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_CV_BYTES = 15 * 1024 * 1024; // 15 MB
 

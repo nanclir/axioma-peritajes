@@ -5,9 +5,10 @@ export interface CvSummaryOutput {
   summary: string;
   source: "gemini" | "fallback";
   generatedAt: string;
+  diagnostic?: string;
 }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
 const MAX_INLINE_PDF_BYTES = 14 * 1024 * 1024; // 14 MB (under Gemini 20 MB inline payload limit)
 
 function cleanSummaryText(raw: string): string {
@@ -75,11 +76,20 @@ export async function generateCvRelevanceSummary(params: {
   const now = new Date().toISOString();
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
-  if (!apiKey || pdfBuffer.length === 0 || pdfBuffer.length > MAX_INLINE_PDF_BYTES) {
+  if (!apiKey) {
     return {
       summary: buildFallbackCvSummary(study, expert),
       source: "fallback",
       generatedAt: now,
+      diagnostic: "GEMINI_API_KEY no configurada en el entorno.",
+    };
+  }
+  if (pdfBuffer.length === 0 || pdfBuffer.length > MAX_INLINE_PDF_BYTES) {
+    return {
+      summary: buildFallbackCvSummary(study, expert),
+      source: "fallback",
+      generatedAt: now,
+      diagnostic: "PDF vacío o supera 14 MB para lectura directa.",
     };
   }
 
@@ -99,11 +109,11 @@ export async function generateCvRelevanceSummary(params: {
     .join("\n");
 
   const prompt = [
-    "Eres un consultor técnico senior redactando el resumen ejecutivo de hoja de vida para sustentar la idoneidad de un experto en un informe técnico oficial en español (Colombia) del método Proceso Analítico Jerárquico (PAJ/AHP). Ten en cuenta que la hoja de vida completa NO se adjuntará al final del informe para evitar documentos extensos, por lo que este resumen debe ser completo, riguroso y autosuficiente.",
+    "Eres un consultor técnico senior redactando el resumen ejecutivo de hoja de vida para sustentar la idoneidad de un experto en un informe técnico oficial en español (Colombia) del método Proceso Analítico Jerárquico (PAJ/AHP). La hoja de vida completa NO se adjuntará al final del informe para evitar documentos extensos, por lo que este resumen debe ser sustancioso, detallado y autosuficiente.",
     "",
-    "Lee la hoja de vida en PDF adjunta y redacta DOS PÁRRAFOS ejecutivos bien estructurados (entre 210 y 300 palabras en total), en tercera persona, tono formal técnico, texto plano sin viñetas ni asteriscos ni encabezados Markdown, separados por una sola línea en blanco:",
-    "Párrafo 1 (Formación académica y trayectoria): detalla los títulos de pregrado y posgrado verificables en el PDF (especializaciones, maestrías, doctorados e instituciones si constan), años aproximados de experiencia, cargos académicos, directivos o de consultoría más relevantes y distinciones o membresías destacadas.",
-    "Párrafo 2 (Experiencia temática y pertinencia frente al estudio): resume las áreas de investigación, proyectos, estudios o publicaciones verificables en el PDF que se relacionan directamente con el objeto del estudio y con los criterios evaluados, explicando con claridad por qué su criterio técnico resulta idóneo y pertinente para el panel PAJ/AHP.",
+    "Lee la hoja de vida en PDF adjunta y redacta DOS PÁRRAFOS ejecutivos completos y bien desarrollados (entre 250 y 340 palabras en total), en tercera persona, tono formal técnico, texto plano sin viñetas ni asteriscos ni encabezados Markdown, separados por una sola línea en blanco:",
+    "Párrafo 1 (Formación académica y trayectoria profesional): detalla los títulos de pregrado y posgrado verificables en el PDF (especializaciones, maestrías, doctorados e instituciones), años de experiencia, cargos académicos, directivos o de consultoría más relevantes y distinciones o membresías destacadas.",
+    "Párrafo 2 (Experiencia temática y pertinencia directa frente al estudio): resume las líneas de investigación, proyectos, consultorías, asesorías o publicaciones verificables en el PDF que se relacionan directamente con el objeto del estudio y con los criterios evaluados, sustentando con claridad por qué su criterio técnico resulta idóneo y pertinente para el panel PAJ/AHP.",
     "",
     "REGLAS ESTRICTAS:",
     "- NO inventes títulos, años de experiencia, universidades, cargos ni proyectos que no estén respaldados por el PDF o los datos declarados abajo.",
@@ -122,14 +132,24 @@ export async function generateCvRelevanceSummary(params: {
   ].join("\n");
 
   const pdfBase64 = pdfBuffer.toString("base64");
+  const errors: string[] = [];
 
   for (const model of GEMINI_MODELS) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
+      const timer = setTimeout(() => controller.abort(), 40000);
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey
       )}`;
+
+      const isThinkingModel = model.startsWith("gemini-2.5");
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.25,
+        maxOutputTokens: 1600,
+      };
+      if (isThinkingModel) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -150,32 +170,40 @@ export async function generateCvRelevanceSummary(params: {
               ],
             },
           ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 900,
-          },
+          generationConfig,
         }),
       });
       clearTimeout(timer);
 
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
-        console.warn(`Gemini ${model} CV summary failed (${res.status}):`, errText.slice(0, 240));
+        const shortErr = `${model}: HTTP ${res.status} ${errText.slice(0, 120).replace(/\s+/g, " ")}`;
+        console.warn("Gemini CV summary failed:", shortErr);
+        errors.push(shortErr);
         continue;
       }
 
       const data = await res.json();
-      const candidateParts: { text?: string }[] = data?.candidates?.[0]?.content?.parts || [];
-      const text = cleanSummaryText(candidateParts.map((p) => p.text || "").join("\n"));
-      if (text.length >= 40) {
+      const candidateParts: { text?: string; thought?: boolean }[] =
+        data?.candidates?.[0]?.content?.parts || [];
+      const text = cleanSummaryText(
+        candidateParts
+          .filter((p) => !p.thought && typeof p.text === "string")
+          .map((p) => p.text || "")
+          .join("\n")
+      );
+      if (text.length >= 60) {
         return {
           summary: text,
           source: "gemini",
           generatedAt: now,
         };
       }
+      errors.push(`${model}: respuesta vacía o demasiado corta (${text.length} chars)`);
     } catch (err) {
-      console.warn(`Gemini ${model} CV summary error:`, err instanceof Error ? err.message : err);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`Gemini ${model} CV summary error:`, msg);
+      errors.push(`${model}: ${msg}`);
     }
   }
 
@@ -183,6 +211,7 @@ export async function generateCvRelevanceSummary(params: {
     summary: buildFallbackCvSummary(study, expert),
     source: "fallback",
     generatedAt: now,
+    diagnostic: errors.slice(0, 2).join(" | ") || "No fue posible contactar a Gemini IA.",
   };
 }
 

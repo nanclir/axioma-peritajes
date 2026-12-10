@@ -6,6 +6,7 @@ import { buildFallbackCvSummary, generateCvRelevanceSummary } from "@/lib/paj/cv
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function PUT(req: Request, context: { params: Promise<{ id: string; expertId: string }> }) {
   const denied = requireAdminOr401(req);
@@ -42,6 +43,7 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string;
         : {}),
     };
 
+    let summaryDiagnostic: string | undefined;
     if (body.regenerateCvSummary) {
       let summaryResult;
       if (cur.cvStoragePath) {
@@ -59,8 +61,10 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string;
           summary: buildFallbackCvSummary(study, study.experts[idx]),
           source: "fallback" as const,
           generatedAt: now,
+          diagnostic: "No se encontró el archivo PDF en el almacenamiento.",
         };
       }
+      summaryDiagnostic = summaryResult.diagnostic;
       study.experts[idx].cvRelevanceSummary = summaryResult.summary;
       study.experts[idx].cvSummarySource = summaryResult.source;
       study.experts[idx].cvSummaryGeneratedAt = summaryResult.generatedAt;
@@ -95,7 +99,7 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string;
     study.updatedAt = now;
     await repo.saveStudy(study);
     const collective = evaluateCollectiveAhp(study.criteria, study.experts, study.expertWeightMode);
-    return NextResponse.json({ expert: study.experts[idx], study, collective });
+    return NextResponse.json({ expert: study.experts[idx], study, collective, summaryDiagnostic });
   } catch (err) {
     console.error("PUT expert error:", err);
     return NextResponse.json({ error: "Error al actualizar el experto." }, { status: 500 });
