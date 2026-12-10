@@ -1,15 +1,27 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, CheckCircle2, Table2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Loader2, Table2 } from "lucide-react";
 import { Criterion, IndividualAhpResult } from "@/lib/paj/types";
 
 interface ConsistencyPanelProps {
   criteria: Criterion[];
   result: IndividualAhpResult;
   onJumpToPair?: (pairIndex: number) => void;
+  canConfirm?: boolean;
+  isApproved?: boolean;
+  submitting?: boolean;
+  onConfirmSubmit?: () => void;
 }
 
-export default function ConsistencyPanel({ criteria, result, onJumpToPair }: ConsistencyPanelProps) {
+export default function ConsistencyPanel({
+  criteria,
+  result,
+  onJumpToPair,
+  canConfirm,
+  isApproved,
+  submitting,
+  onConfirmSubmit,
+}: ConsistencyPanelProps) {
   const ranked = criteria
     .map((c, idx) => ({
       criterion: c,
@@ -83,6 +95,27 @@ export default function ConsistencyPanel({ criteria, result, onJumpToPair }: Con
             <div className="font-mono font-bold text-zinc-900 text-sm">CR ≤ 0.10 (10%)</div>
           </div>
         </div>
+
+        {/* Acción destacada de confirmación visible inmediatamente arriba cuando CR <= 10% */}
+        {result.isConsistent && canConfirm && !isApproved && onConfirmSubmit && (
+          <div className="mt-4 rounded-xl border-2 border-emerald-500 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="text-xs sm:text-sm text-emerald-950">
+              <div className="font-bold">¿Todo listo con sus pesos resultantes?</div>
+              <p className="text-zinc-600 text-xs mt-0.5">
+                Pulse el botón verde para confirmar y archivar su valoración (se generará automáticamente su comprobante visual PNG), o revise primero el gráfico y la matriz abajo.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onConfirmSubmit}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-emerald-700 text-white text-sm font-bold hover:bg-emerald-600 shadow-xs shrink-0 disabled:opacity-50"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              Confirmar y Guardar Valoración
+            </button>
+          </div>
+        )}
 
         {/* Diagnóstico guiado cuando CR > 0.10 */}
         {!result.isConsistent && result.topInconsistencies.length > 0 && (

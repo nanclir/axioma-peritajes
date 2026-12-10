@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
   BarChart3,
   BookOpen,
   Check,
@@ -15,6 +16,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderPlus,
+  Link2,
   Loader2,
   Lock,
   LogOut,
@@ -22,7 +24,9 @@ import {
   RefreshCw,
   Save,
   Settings,
+  Share2,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -101,6 +105,13 @@ export default function AdminDashboard() {
   // Estado de copiado de enlace
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+
+  // Estado de resúmenes de Hoja de Vida (Gemini IA) y enlace compartible de resultados
+  const [regeneratingCvId, setRegeneratingCvId] = useState<string | null>(null);
+  const [savingCvSummaryId, setSavingCvSummaryId] = useState<string | null>(null);
+  const [cvSummaryDrafts, setCvSummaryDrafts] = useState<Record<string, string>>({});
+  const [updatingShare, setUpdatingShare] = useState(false);
+  const [copiedShareMode, setCopiedShareMode] = useState<"link" | "message" | null>(null);
 
   const showNotice = (msg: string) => {
     setToast(msg);
@@ -338,7 +349,119 @@ export default function AdminDashboard() {
       return;
     }
     await fetchStudyDetail(study.id);
-    showNotice(`Hoja de vida "${data.cvFileName}" adjuntada.`);
+    const srcLabel = data.cvSummarySource === "gemini" ? " + resumen de pertinencia generado con Gemini IA" : "";
+    showNotice(`Hoja de vida "${data.cvFileName}" adjuntada${srcLabel}.`);
+  };
+
+  const handleRegenerateCvSummary = async (expertId: string) => {
+    if (!study) return;
+    setRegeneratingCvId(expertId);
+    try {
+      const res = await fetch(`/api/paj/studies/${study.id}/experts/${expertId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerateCvSummary: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No fue posible generar el resumen.");
+      setStudy(data.study);
+      setCvSummaryDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[expertId];
+        return copy;
+      });
+      showNotice(
+        data.expert?.cvSummarySource === "gemini"
+          ? "Resumen de pertinencia generado con Gemini IA."
+          : "Resumen de pertinencia actualizado."
+      );
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Error generando resumen.");
+    } finally {
+      setRegeneratingCvId(null);
+    }
+  };
+
+  const handleSaveCvSummary = async (expertId: string, summaryText: string) => {
+    if (!study) return;
+    setSavingCvSummaryId(expertId);
+    try {
+      const res = await fetch(`/api/paj/studies/${study.id}/experts/${expertId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cvRelevanceSummary: summaryText }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No fue posible guardar el resumen.");
+      setStudy(data.study);
+      setCvSummaryDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[expertId];
+        return copy;
+      });
+      showNotice("Resumen de pertinencia guardado para el informe PDF y Word.");
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Error guardando resumen.");
+    } finally {
+      setSavingCvSummaryId(null);
+    }
+  };
+
+  const handleShareAction = async (action: "enable" | "disable" | "regenerate") => {
+    if (!study) return;
+    if (
+      action === "regenerate" &&
+      !window.confirm("¿Regenerar el enlace? El enlace anterior dejará de funcionar inmediatamente.")
+    ) {
+      return;
+    }
+    setUpdatingShare(true);
+    try {
+      const res = await fetch(`/api/paj/studies/${study.id}/share`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No fue posible actualizar el enlace.");
+      setStudy(data.study);
+      showNotice(
+        action === "disable"
+          ? "Enlace compartible desactivado."
+          : action === "regenerate"
+          ? "Nuevo enlace generado (el anterior fue revocado)."
+          : "Enlace compartible de descarga activado."
+      );
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Error gestionando enlace.");
+    } finally {
+      setUpdatingShare(false);
+    }
+  };
+
+  const getShareUrl = (token?: string) => {
+    if (!token) return "";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://www.acumeningenieria.com";
+    return `${origin}/decision-intelligence-lab/paj/resultados/${token}`;
+  };
+
+  const handleCopyShare = (mode: "link" | "message") => {
+    if (!study?.resultsShareToken) return;
+    const url = getShareUrl(study.resultsShareToken);
+    const payload =
+      mode === "link"
+        ? url
+        : [
+            `Compartimos el enlace privado de descarga de los resultados y entregables del estudio PAJ / AHP:`,
+            `"${study.title}" (${study.code})`,
+            ``,
+            `Desde este enlace podrá descargar directamente el Informe PDF completo (con resúmenes de pertinencia y Hojas de Vida), el Informe editable en Word (.docx), el libro Excel (8 hojas), CSV, JSON o el paquete completo (.zip):`,
+            url,
+          ].join("\n");
+    navigator.clipboard?.writeText(payload);
+    setCopiedShareMode(mode);
+    setTimeout(() => setCopiedShareMode(null), 2500);
+    showNotice(mode === "link" ? "Enlace de descarga copiado." : "Mensaje con enlace de descarga copiado.");
   };
 
   const handleUploadCustomVideo = async (file: File) => {
@@ -1301,6 +1424,113 @@ export default function AdminDashboard() {
                     </table>
                   </div>
                 </div>
+
+                {/* Resúmenes de Pertinencia de Hoja de Vida (Gemini IA — antes de la matriz en PDF y Word) */}
+                {study.experts.length > 0 && (
+                  <div className="bg-white border border-zinc-200 rounded-xl p-5 space-y-4 shadow-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-heading font-bold text-sm sm:text-base text-zinc-900 flex items-center gap-2">
+                          <Sparkles className="h-4 w-4 text-gold-600" />
+                          <span>Resumen de Pertinencia de Hojas de Vida (antes de la matriz en PDF y Word)</span>
+                        </h3>
+                        <p className="text-xs text-zinc-600 mt-0.5">
+                          Al subir una Hoja de Vida PDF, <strong>Gemini IA</strong> redacta automáticamente un resumen ejecutivo de pertinencia frente a este estudio, el cual se inserta antes de la matriz de cada experto tanto en el <strong>Informe PDF</strong> como en el <strong>Word (.docx)</strong> (conservando el PDF completo en el Anexo A).
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {study.experts.map((exp) => {
+                        const draftValue =
+                          cvSummaryDrafts[exp.id] !== undefined
+                            ? cvSummaryDrafts[exp.id]
+                            : exp.cvRelevanceSummary || "";
+                        const isDirty =
+                          cvSummaryDrafts[exp.id] !== undefined &&
+                          cvSummaryDrafts[exp.id] !== (exp.cvRelevanceSummary || "");
+                        return (
+                          <div
+                            key={`cv-summary-${exp.id}`}
+                            className="rounded-lg border border-zinc-200 bg-slate-50/70 p-3.5 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-bold text-gold-600">{exp.code}</span>
+                                <span className="font-semibold text-zinc-900">{exp.name}</span>
+                                {exp.cvFileName ? (
+                                  <span className="text-[11px] text-emerald-700 font-medium">
+                                    • PDF: {exp.cvFileName}
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-zinc-400">• Sin PDF adjunto aún</span>
+                                )}
+                                {exp.cvSummarySource && (
+                                  <span
+                                    className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                      exp.cvSummarySource === "gemini"
+                                        ? "bg-indigo-100 text-indigo-800"
+                                        : exp.cvSummarySource === "manual"
+                                        ? "bg-amber-100 text-amber-900"
+                                        : "bg-zinc-200 text-zinc-700"
+                                    }`}
+                                  >
+                                    {exp.cvSummarySource === "gemini"
+                                      ? "Gemini IA"
+                                      : exp.cvSummarySource === "manual"
+                                      ? "Editado"
+                                      : "Automático"}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={regeneratingCvId === exp.id}
+                                  onClick={() => handleRegenerateCvSummary(exp.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-900 text-white text-[11px] font-semibold hover:bg-zinc-800 disabled:opacity-50"
+                                >
+                                  {regeneratingCvId === exp.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3 w-3 text-gold-400" />
+                                  )}
+                                  {exp.cvRelevanceSummary ? "Regenerar con Gemini IA" : "Generar con Gemini IA"}
+                                </button>
+                                {isDirty && (
+                                  <button
+                                    type="button"
+                                    disabled={savingCvSummaryId === exp.id}
+                                    onClick={() => handleSaveCvSummary(exp.id, draftValue)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 text-white text-[11px] font-semibold hover:bg-emerald-600 disabled:opacity-50"
+                                  >
+                                    {savingCvSummaryId === exp.id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Save className="h-3 w-3" />
+                                    )}
+                                    Guardar resumen
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <textarea
+                              rows={3}
+                              value={draftValue}
+                              onChange={(e) =>
+                                setCvSummaryDrafts((prev) => ({ ...prev, [exp.id]: e.target.value }))
+                              }
+                              placeholder="Al subir la Hoja de Vida PDF (o pulsar 'Generar con Gemini IA') aparecerá aquí el resumen de pertinencia para el informe..."
+                              className="w-full px-3 py-2 border border-zinc-300 rounded-md bg-white text-xs text-zinc-800 leading-relaxed"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1320,12 +1550,18 @@ export default function AdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                     <a
-                      href={`/api/paj/studies/${study.id}/export?format=pdf`}
+                      href={`/api/paj/studies/${study.id}/export?format=zip`}
                       className="flex items-center justify-center gap-2 px-3 py-3 rounded-lg bg-gold-500 text-zinc-950 font-bold text-xs sm:text-sm hover:bg-gold-400 transition-colors"
                     >
-                      <FileText className="h-4 w-4" /> Informe PDF (+HVs)
+                      <Archive className="h-4 w-4" /> Todo (.zip)
+                    </a>
+                    <a
+                      href={`/api/paj/studies/${study.id}/export?format=pdf`}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-lg bg-white text-zinc-900 font-bold text-xs sm:text-sm hover:bg-slate-100 transition-colors"
+                    >
+                      <FileText className="h-4 w-4 text-red-700" /> Informe PDF
                     </a>
                     <a
                       href={`/api/paj/studies/${study.id}/export?format=docx`}
@@ -1349,8 +1585,112 @@ export default function AdminDashboard() {
                       href={`/api/paj/studies/${study.id}/export?format=json`}
                       className="flex items-center justify-center gap-2 px-3 py-3 rounded-lg border border-zinc-600 text-white font-semibold text-xs sm:text-sm hover:bg-zinc-800 transition-colors"
                     >
-                      <Download className="h-4 w-4 text-gold-400" /> JSON Completo
+                      <Download className="h-4 w-4 text-gold-400" /> JSON
                     </a>
+                  </div>
+
+                  {/* Enlace compartible de descarga directa para clientes / revisores */}
+                  <div className="pt-4 border-t border-zinc-800 space-y-3">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-white">
+                          <Share2 className="h-4 w-4 text-gold-400" />
+                          <span>Enviar Paquete de Resultados por Enlace de Descarga Directa</span>
+                          <span
+                            className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded-full ${
+                              study.resultsShareEnabled
+                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                                : "bg-zinc-800 text-zinc-400 border border-zinc-700"
+                            }`}
+                          >
+                            {study.resultsShareEnabled ? "Enlace Activo" : "Desactivado"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] sm:text-xs text-zinc-400">
+                          Genere un enlace privado de solo lectura para que un cliente o revisor descargue PDF, Word, Excel, CSV, JSON o el paquete completo (.zip) directamente a su computador sin acceso a su consola.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {study.resultsShareEnabled ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={updatingShare}
+                              onClick={() => handleShareAction("regenerate")}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-600 text-zinc-200 text-xs font-semibold hover:bg-zinc-800 disabled:opacity-50"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              Regenerar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingShare}
+                              onClick={() => handleShareAction("disable")}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-400/50 text-red-300 text-xs font-semibold hover:bg-red-950/60 disabled:opacity-50"
+                            >
+                              Desactivar enlace
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingShare}
+                            onClick={() => handleShareAction("enable")}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            {updatingShare ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Link2 className="h-3.5 w-3.5" />
+                            )}
+                            Generar Enlace de Descarga
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {study.resultsShareEnabled && study.resultsShareToken && (
+                      <div className="rounded-lg bg-zinc-950/80 border border-zinc-700 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                        <code className="text-[11px] font-mono text-gold-300 break-all">
+                          {getShareUrl(study.resultsShareToken)}
+                        </code>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyShare("link")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white text-zinc-900 text-xs font-bold hover:bg-slate-100"
+                          >
+                            {copiedShareMode === "link" ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            Copiar enlace
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyShare("message")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-gold-500 text-zinc-950 text-xs font-bold hover:bg-gold-400"
+                          >
+                            {copiedShareMode === "message" ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Share2 className="h-3.5 w-3.5" />
+                            )}
+                            Copiar mensaje para enviar
+                          </button>
+                          <Link
+                            href={`/decision-intelligence-lab/paj/resultados/${study.resultsShareToken}`}
+                            target="_blank"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-zinc-600 text-zinc-200 text-xs font-semibold hover:bg-zinc-800"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Abrir
+                          </Link>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

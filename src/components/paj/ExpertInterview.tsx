@@ -84,6 +84,39 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
   const [snapshotPreviewUrl, setSnapshotPreviewUrl] = useState<string | null>(null);
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasMountedStepRef = useRef(false);
+  const hasMountedPairRef = useRef(false);
+  const pairSectionRef = useRef<HTMLDivElement | null>(null);
+
+  // Mejora UX (PC, iPad y celular): al cambiar de paso llevar suavemente al inicio de la pantalla
+  useEffect(() => {
+    if (!hasMountedStepRef.current) {
+      hasMountedStepRef.current = true;
+      return;
+    }
+    if (typeof window !== "undefined") {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+  }, [step]);
+
+  // Al cambiar de par dentro del Paso 2, desplazar suavemente al encabezado del par (con margen por la barra fija)
+  useEffect(() => {
+    if (!hasMountedPairRef.current) {
+      hasMountedPairRef.current = true;
+      return;
+    }
+    if (step !== 2 || typeof window === "undefined") return;
+    requestAnimationFrame(() => {
+      if (pairSectionRef.current) {
+        const top = pairSectionRef.current.getBoundingClientRect().top + window.scrollY - 68;
+        window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  }, [pairIdx, showAllPairs, step]);
 
   useEffect(() => {
     let active = true;
@@ -331,6 +364,11 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
       }
       setExpert(data.expert);
       if (snapshotDataUrl) setSnapshotPreviewUrl(snapshotDataUrl);
+      if (typeof window !== "undefined") {
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : "Error al enviar la valoración.");
     } finally {
@@ -701,7 +739,7 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
             PASO 2: COMPARACIÓN POR PARES CON FRACCIONES
             ================================================================ */}
         {step === 2 && currentPair && (
-          <div className="space-y-4">
+          <div ref={pairSectionRef} className="space-y-4">
             {/* Barra de progreso + medidor de CR en tiempo real */}
             <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-3 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1205,20 +1243,14 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
               </div>
             ) : (
               <>
-                <ConsistencyPanel
-                  criteria={study.criteria}
-                  result={liveResult}
-                  onJumpToPair={isLocked ? undefined : (idx) => openGuidedRevision(idx)}
-                />
-
                 {submitError && (
                   <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-xs sm:text-sm text-red-900 font-medium">
                     {submitError}
                   </div>
                 )}
 
-                {expert.status === "approved" ? (
-                  <div className="bg-emerald-900 text-white rounded-xl p-5 sm:p-6 space-y-3">
+                {expert.status === "approved" && (
+                  <div className="bg-emerald-900 text-white rounded-xl p-5 sm:p-6 space-y-3 shadow-xs">
                     <div className="flex items-center gap-2 font-heading font-bold text-lg">
                       <CheckCircle2 className="h-5 w-5 text-emerald-300" />
                       <span>Valoración Confirmada y Archivada Exitosamente</span>
@@ -1242,7 +1274,19 @@ export default function ExpertInterview({ token }: ExpertInterviewProps) {
                       </div>
                     )}
                   </div>
-                ) : (
+                )}
+
+                <ConsistencyPanel
+                  criteria={study.criteria}
+                  result={liveResult}
+                  onJumpToPair={isLocked ? undefined : (idx) => openGuidedRevision(idx)}
+                  canConfirm={!isExpired}
+                  isApproved={expert.status === "approved"}
+                  submitting={submitting}
+                  onConfirmSubmit={handleConfirmSubmit}
+                />
+
+                {expert.status !== "approved" && (
                   <div className="bg-white border border-zinc-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="text-xs sm:text-sm text-zinc-700">
                       {liveResult.isConsistent ? (

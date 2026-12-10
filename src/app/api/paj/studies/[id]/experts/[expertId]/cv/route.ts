@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/paj/auth";
 import { getPajRepository } from "@/lib/paj/storage/repository";
+import { generateCvRelevanceSummary } from "@/lib/paj/cvSummarizer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,18 +96,34 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     await repo.saveBinaryFile(storagePath, buffer, "application/pdf");
 
     const now = new Date().toISOString();
-    study.experts[idx] = {
+    const updatedExpert = {
       ...study.experts[idx],
       cvFileName: file.name,
       cvStoragePath: storagePath,
-      cvUploadedBy: uploadedBy,
+      cvUploadedBy: uploadedBy as "admin" | "expert",
       cvUploadedAt: now,
+    };
+
+    // Generar automáticamente el resumen de pertinencia de la HV frente al estudio (Gemini IA + respaldo)
+    const summaryResult = await generateCvRelevanceSummary({
+      pdfBuffer: buffer,
+      study,
+      expert: updatedExpert,
+    });
+
+    study.experts[idx] = {
+      ...updatedExpert,
+      cvRelevanceSummary: summaryResult.summary,
+      cvSummarySource: summaryResult.source,
+      cvSummaryGeneratedAt: summaryResult.generatedAt,
     };
     study.auditLog.push({
       timestamp: now,
       actor: uploadedBy === "expert" ? study.experts[idx].code : "admin",
       action: `Hoja de vida PDF cargada (${study.experts[idx].code})`,
-      details: `${file.name} (${Math.round(file.size / 1024)} KB)`,
+      details: `${file.name} (${Math.round(file.size / 1024)} KB) | Resumen pertinencia: ${
+        summaryResult.source === "gemini" ? "Gemini IA" : "Automático"
+      }`,
     });
     study.updatedAt = now;
 
@@ -116,6 +133,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       cvFileName: file.name,
       cvUploadedAt: now,
       cvUploadedBy: uploadedBy,
+      cvRelevanceSummary: summaryResult.summary,
+      cvSummarySource: summaryResult.source,
     });
   } catch (err) {
     console.error("POST CV error:", err);

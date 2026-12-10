@@ -2,6 +2,7 @@ import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb } from "pdf-lib";
 import { CollectiveAhpResult, StudyRecord } from "../types";
 import { pairKey } from "../math";
 import { PajRepository } from "../storage/repository";
+import { buildFallbackCvSummary } from "../cvSummarizer";
 
 const ZINC_900 = rgb(0.094, 0.094, 0.106);
 const ZINC_700 = rgb(0.247, 0.247, 0.275);
@@ -524,6 +525,64 @@ export async function generateFullPdfReport(
 
   for (const exp of study.experts) {
     b.drawSubTitle(`${exp.code} — ${exp.name} (${exp.specialty})`);
+
+    // Resumen ejecutivo de pertinencia de la Hoja de Vida ANTES de los resultados y matriz del experto
+    const cvSummary =
+      (exp.cvRelevanceSummary && exp.cvRelevanceSummary.trim()) ||
+      (exp.cvStoragePath ||
+      exp.profile?.profession ||
+      exp.profile?.postgraduate ||
+      exp.profile?.yearsExperience ||
+      exp.profile?.bioSummary
+        ? buildFallbackCvSummary(study, exp)
+        : "");
+    if (cvSummary) {
+      const boxLines = wrapLines(cvSummary, b.fontRegular, 8.6, b.pageWidth - 2 * b.margin - 24);
+      const boxH = 22 + boxLines.length * 11.5 + 10;
+      b.ensureSpace(boxH + 10, b.pageWidth > b.pageHeight);
+      const boxY = b.y - boxH;
+      b.page.drawRectangle({
+        x: b.margin,
+        y: boxY,
+        width: b.pageWidth - 2 * b.margin,
+        height: boxH,
+        color: SLATE_100,
+        borderColor: SLATE_200,
+        borderWidth: 0.6,
+      });
+      b.page.drawRectangle({
+        x: b.margin,
+        y: boxY,
+        width: 3.5,
+        height: boxH,
+        color: GOLD,
+      });
+      const sourceNote =
+        exp.cvSummarySource === "gemini"
+          ? " (Síntesis pertinente de Hoja de Vida — Anexo A)"
+          : exp.cvFileName
+          ? ` (Soporte documental completo en Anexo A: ${exp.cvFileName})`
+          : "";
+      b.page.drawText(safePdfText(`Resumen de pertinencia de la Hoja de Vida${sourceNote}`), {
+        x: b.margin + 12,
+        y: b.y - 14,
+        size: 8.5,
+        font: b.fontBold,
+        color: ZINC_900,
+      });
+      let ly = b.y - 28;
+      for (const line of boxLines) {
+        b.page.drawText(line, {
+          x: b.margin + 12,
+          y: ly,
+          size: 8.6,
+          font: b.fontRegular,
+          color: ZINC_700,
+        });
+        ly -= 11.5;
+      }
+      b.y = boxY - 10;
+    }
 
     if (!exp.individualResult) {
       b.drawParagraph(`Estado actual: ${exp.status}. Este experto aún no cuenta con una matriz aprobada.`, { italic: true });

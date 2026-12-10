@@ -101,6 +101,14 @@ export class LocalFilePajRepository implements PajRepository {
     return null;
   }
 
+  async findStudyByShareToken(shareToken: string): Promise<StudyRecord | null> {
+    if (!shareToken) return null;
+    const studies = await this.listStudies();
+    return (
+      studies.find((s) => Boolean(s.resultsShareEnabled) && s.resultsShareToken === shareToken) || null
+    );
+  }
+
   async saveBinaryFile(storagePath: string, buffer: Buffer): Promise<string> {
     await ensureDirs();
     const fullPath = safeStoragePath(storagePath);

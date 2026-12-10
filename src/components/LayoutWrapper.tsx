@@ -8,8 +8,10 @@ import WhatsAppButton from "./WhatsAppButton";
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isOsRoute = pathname === "/os";
-  const isPajInterviewRoute = pathname.startsWith("/decision-intelligence-lab/paj/entrevista");
-  const hideGlobalChrome = isOsRoute || isPajInterviewRoute;
+  const isPajIsolatedRoute =
+    pathname.startsWith("/decision-intelligence-lab/paj/entrevista") ||
+    pathname.startsWith("/decision-intelligence-lab/paj/resultados");
+  const hideGlobalChrome = isOsRoute || isPajIsolatedRoute;
 
   return (
     <>
@@ -18,7 +20,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
         {children}
       </main>
       {!hideGlobalChrome && <Footer />}
-      {!isPajInterviewRoute && <WhatsAppButton />}
+      {!isPajIsolatedRoute && <WhatsAppButton />}
     </>
   );
 }

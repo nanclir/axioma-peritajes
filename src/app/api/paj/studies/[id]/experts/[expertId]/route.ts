@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminOr401 } from "@/lib/paj/auth";
 import { getPajRepository } from "@/lib/paj/storage/repository";
 import { evaluateCollectiveAhp } from "@/lib/paj/math";
+import { buildFallbackCvSummary, generateCvRelevanceSummary } from "@/lib/paj/cvSummarizer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,9 +33,44 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string;
       weightPercent: body.weightPercent !== undefined ? Number(body.weightPercent) : cur.weightPercent,
       deadlineOverride: body.deadlineOverride !== undefined ? body.deadlineOverride : cur.deadlineOverride,
       profile: body.profile ? { ...cur.profile, ...body.profile } : cur.profile,
+      ...(body.cvRelevanceSummary !== undefined
+        ? {
+            cvRelevanceSummary: String(body.cvRelevanceSummary).trim(),
+            cvSummarySource: "manual" as const,
+            cvSummaryGeneratedAt: now,
+          }
+        : {}),
     };
 
-    if (body.extendHours && Number(body.extendHours) > 0) {
+    if (body.regenerateCvSummary) {
+      let summaryResult;
+      if (cur.cvStoragePath) {
+        const cvFile = await repo.getBinaryFile(cur.cvStoragePath);
+        if (cvFile && cvFile.buffer.length > 0) {
+          summaryResult = await generateCvRelevanceSummary({
+            pdfBuffer: cvFile.buffer,
+            study,
+            expert: study.experts[idx],
+          });
+        }
+      }
+      if (!summaryResult) {
+        summaryResult = {
+          summary: buildFallbackCvSummary(study, study.experts[idx]),
+          source: "fallback" as const,
+          generatedAt: now,
+        };
+      }
+      study.experts[idx].cvRelevanceSummary = summaryResult.summary;
+      study.experts[idx].cvSummarySource = summaryResult.source;
+      study.experts[idx].cvSummaryGeneratedAt = summaryResult.generatedAt;
+      study.auditLog.push({
+        timestamp: now,
+        actor: "admin",
+        action: `Resumen de hoja de vida regenerado (${cur.code})`,
+        details: summaryResult.source === "gemini" ? "Generado con Gemini IA" : "Generado desde ficha/respaldo",
+      });
+    } else if (body.extendHours && Number(body.extendHours) > 0) {
       const baseDate = new Date(
         Math.max(Date.now(), new Date(cur.deadlineOverride || study.deadlineIso).getTime())
       );

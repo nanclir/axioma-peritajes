@@ -19,6 +19,7 @@ import {
 import { CollectiveAhpResult, StudyRecord } from "../types";
 import { pairKey } from "../math";
 import { PajRepository } from "../storage/repository";
+import { buildFallbackCvSummary } from "../cvSummarizer";
 
 function formatDateCol(iso?: string): string {
   if (!iso) return "—";
@@ -263,6 +264,70 @@ export async function generateDocxReport(
         children: [new TextRun({ text: `${exp.code}: ${exp.name} — ${exp.specialty}`, bold: true })],
       })
     );
+
+    // Resumen ejecutivo de pertinencia de la Hoja de Vida ANTES de la matriz individual del experto
+    const cvSummary =
+      (exp.cvRelevanceSummary && exp.cvRelevanceSummary.trim()) ||
+      (exp.cvStoragePath ||
+      exp.profile?.profession ||
+      exp.profile?.postgraduate ||
+      exp.profile?.yearsExperience ||
+      exp.profile?.bioSummary
+        ? buildFallbackCvSummary(study, exp)
+        : "");
+    if (cvSummary) {
+      const sourceNote =
+        exp.cvSummarySource === "gemini"
+          ? " (Síntesis pertinente de Hoja de Vida — soporte completo en Anexo A del PDF)"
+          : exp.cvFileName
+          ? ` (Soporte documental completo en Anexo A del PDF: ${exp.cvFileName})`
+          : "";
+      children.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  shading: { fill: "F8FAFC", type: ShadingType.CLEAR },
+                  borders: {
+                    left: { style: BorderStyle.SINGLE, size: 18, color: "D4AF37" },
+                    top: { style: BorderStyle.SINGLE, size: 4, color: "E2E8F0" },
+                    right: { style: BorderStyle.SINGLE, size: 4, color: "E2E8F0" },
+                    bottom: { style: BorderStyle.SINGLE, size: 4, color: "E2E8F0" },
+                  },
+                  margins: { top: 100, bottom: 100, left: 160, right: 140 },
+                  children: [
+                    new Paragraph({
+                      spacing: { after: 60 },
+                      children: [
+                        new TextRun({
+                          text: `Resumen de pertinencia de la Hoja de Vida${sourceNote}`,
+                          bold: true,
+                          size: 19,
+                          color: "18181B",
+                        }),
+                      ],
+                    }),
+                    new Paragraph({
+                      spacing: { after: 20 },
+                      children: [
+                        new TextRun({
+                          text: cvSummary,
+                          size: 19,
+                          color: "3F3F46",
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+        new Paragraph({ spacing: { after: 100 }, children: [] })
+      );
+    }
 
     if (!exp.individualResult) {
       children.push(

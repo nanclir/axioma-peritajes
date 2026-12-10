@@ -122,6 +122,9 @@ export interface ExpertRecord {
   cvStoragePath?: string;
   cvUploadedBy?: "admin" | "expert";
   cvUploadedAt?: string;
+  cvRelevanceSummary?: string;
+  cvSummarySource?: "gemini" | "fallback" | "manual";
+  cvSummaryGeneratedAt?: string;
   pedagogyConfirmedAt?: string;
   judgments: Record<string, PairwiseJudgment>; // key: `${rowId}__${colId}`
   revisionRounds: number;
@@ -155,6 +158,9 @@ export interface StudyRecord {
   criteria: Criterion[];
   experts: ExpertRecord[];
   auditLog: AuditEvent[];
+  resultsShareToken?: string;
+  resultsShareEnabled?: boolean;
+  resultsShareUpdatedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

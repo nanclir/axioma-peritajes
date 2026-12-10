@@ -169,6 +169,14 @@ export class FirebasePajRepository implements PajRepository {
     return null;
   }
 
+  async findStudyByShareToken(shareToken: string): Promise<StudyRecord | null> {
+    if (!shareToken) return null;
+    const studies = await this.listStudies();
+    return (
+      studies.find((s) => Boolean(s.resultsShareEnabled) && s.resultsShareToken === shareToken) || null
+    );
+  }
+
   async saveBinaryFile(storagePath: string, buffer: Buffer, contentType: string): Promise<string> {
     if (hasStorageBucket()) {
       const file = this.bucket().file(storagePath);

@@ -13,6 +13,7 @@ export interface PajRepository {
   saveStudy(study: StudyRecord): Promise<void>;
   deleteStudy(studyId: string): Promise<void>;
   findStudyByExpertToken(token: string): Promise<{ study: StudyRecord; expertId: string } | null>;
+  findStudyByShareToken(shareToken: string): Promise<StudyRecord | null>;
   saveBinaryFile(storagePath: string, buffer: Buffer, contentType: string): Promise<string>;
   getBinaryFile(storagePath: string): Promise<StoredBinaryFile | null>;
 }
