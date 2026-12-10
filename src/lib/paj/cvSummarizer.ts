@@ -8,8 +8,65 @@ export interface CvSummaryOutput {
   diagnostic?: string;
 }
 
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+const FALLBACK_GEMINI_MODELS = [
+  "gemini-flash-latest",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash",
+  "gemini-2.5-pro",
+];
 const MAX_INLINE_PDF_BYTES = 14 * 1024 * 1024; // 14 MB (under Gemini 20 MB inline payload limit)
+
+/**
+ * Consulta dinámicamente los modelos activos en la cuenta de Gemini API para evitar errores
+ * cuando Google retira versiones anteriores (ej. transición 2.5 -> 3.x).
+ */
+async function resolveAvailableGeminiModels(apiKey: string): Promise<string[]> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(apiKey)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return FALLBACK_GEMINI_MODELS;
+
+    const data = await res.json();
+    const rawModels: { name?: string; supportedGenerationMethods?: string[] }[] = data?.models || [];
+    const excluded = /(embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|vision|exp-image|gemma)/i;
+
+    const usable = rawModels
+      .filter(
+        (m) =>
+          typeof m.name === "string" &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent")
+      )
+      .map((m) => m.name!.replace(/^models\//, ""))
+      .filter((id) => /^gemini-/i.test(id) && !excluded.test(id));
+
+    if (usable.length === 0) return FALLBACK_GEMINI_MODELS;
+
+    const scoreModel = (id: string): number => {
+      let score = 0;
+      if (id === "gemini-flash-latest") score += 1000;
+      const verMatch = id.match(/^gemini-(\d+)(?:\.(\d+))?/i);
+      if (verMatch) {
+        score += Number(verMatch[1]) * 100 + Number(verMatch[2] || 0) * 10;
+      }
+      if (/flash/i.test(id)) score += 40;
+      if (/lite/i.test(id)) score -= 8;
+      if (/preview/i.test(id)) score -= 3;
+      if (/pro/i.test(id)) score += 15;
+      return score;
+    };
+
+    const sorted = [...new Set(usable)].sort((a, b) => scoreModel(b) - scoreModel(a));
+    return sorted.slice(0, 6);
+  } catch {
+    return FALLBACK_GEMINI_MODELS;
+  }
+}
 
 function cleanSummaryText(raw: string): string {
   return raw
@@ -133,8 +190,9 @@ export async function generateCvRelevanceSummary(params: {
 
   const pdfBase64 = pdfBuffer.toString("base64");
   const errors: string[] = [];
+  const candidateModels = await resolveAvailableGeminiModels(apiKey);
 
-  for (const model of GEMINI_MODELS) {
+  for (const model of candidateModels) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 40000);
@@ -142,14 +200,10 @@ export async function generateCvRelevanceSummary(params: {
         apiKey
       )}`;
 
-      const isThinkingModel = model.startsWith("gemini-2.5");
       const generationConfig: Record<string, unknown> = {
         temperature: 0.25,
-        maxOutputTokens: 1600,
+        maxOutputTokens: 2500,
       };
-      if (isThinkingModel) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      }
 
       const res = await fetch(endpoint, {
         method: "POST",
