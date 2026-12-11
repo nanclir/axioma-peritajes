@@ -29,7 +29,18 @@ function cleanSummaryText(raw: string): string {
     .replace(/^#+\s*/gm, "")
     .replace(/^\s*[-*•]\s*/gm, "")
     .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\n{2,}/g, "\n\n")
+    .split("\n\n")
+    .map((para) =>
+      para
+        // Evita cortes accidentales en medio de palabras por saltos de línea del LLM o PDF
+        .replace(/([a-záéíóúñü])\n([a-záéíóúñü])/g, "$1$2")
+        .replace(/\n+/g, " ")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim()
+    )
+    .filter(Boolean)
+    .join("\n\n")
     .trim();
 }
 

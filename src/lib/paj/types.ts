@@ -129,6 +129,8 @@ export interface ExpertRecord {
   judgments: Record<string, PairwiseJudgment>; // key: `${rowId}__${colId}`
   revisionRounds: number;
   lastSavedAt?: string;
+  lastInvitedAt?: string;
+  inviteCount?: number;
   submittedAt?: string;
   confirmationHash?: string;
   snapshotStoragePath?: string;

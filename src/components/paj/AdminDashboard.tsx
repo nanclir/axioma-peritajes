@@ -20,9 +20,11 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Mail,
   Plus,
   RefreshCw,
   Save,
+  Send,
   Settings,
   Share2,
   ShieldCheck,
@@ -102,8 +104,9 @@ export default function AdminDashboard() {
   const [expEmail, setExpEmail] = useState("");
   const [expWeight, setExpWeight] = useState(20);
 
-  // Estado de copiado de enlace
+  // Estado de copiado y envío automático de invitación
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
 
   // Estado de resúmenes de Hoja de Vida (Gemini IA) y enlace compartible de resultados
@@ -115,7 +118,7 @@ export default function AdminDashboard() {
 
   const showNotice = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 5500);
   };
 
   const fetchStudies = useCallback(async (preferredId?: string) => {
@@ -479,6 +482,73 @@ export default function AdminDashboard() {
       showNotice(err instanceof Error ? err.message : "Error al cargar video.");
     } finally {
       setUploadingVideo(false);
+    }
+  };
+
+  const handleSendEmailInvite = async (
+    expertId: string,
+    expertName: string,
+    currentEmail?: string,
+    lastInvitedAt?: string
+  ) => {
+    if (!study) return;
+    let targetEmail = (currentEmail || "").trim();
+
+    if (!targetEmail) {
+      const entered = window.prompt(
+        `Ingrese el correo electrónico de ${expertName} para enviar la invitación automática con el Tutorial PDF adjunto:`,
+        ""
+      );
+      if (!entered || !entered.trim()) return;
+      targetEmail = entered.trim();
+    } else if (lastInvitedAt) {
+      const ok = window.confirm(
+        `Ya se envió una invitación a ${expertName} (${targetEmail}) el ${formatDateCol(lastInvitedAt)}.\n\n¿Desea reenviarle el correo de invitación ahora?`
+      );
+      if (!ok) return;
+    }
+
+    setSendingInviteId(expertId);
+    try {
+      const res = await fetch(`/api/paj/studies/${study.id}/experts/${expertId}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showNotice(data.error || "No se pudo enviar el correo de invitación.");
+        return;
+      }
+      setStudy(data.study);
+      setCollective(data.collective);
+      showNotice(
+        `Invitación enviada a ${data.sentTo}${data.attachedTutorial ? " (con Tutorial PDF adjunto)" : ""}.`
+      );
+    } catch {
+      showNotice("Error de conexión al intentar enviar el correo de invitación.");
+    } finally {
+      setSendingInviteId(null);
+    }
+  };
+
+  const handleEditExpertEmail = async (expertId: string, expertName: string, currentEmail?: string) => {
+    if (!study) return;
+    const entered = window.prompt(`Correo electrónico de ${expertName}:`, currentEmail || "");
+    if (entered === null) return;
+    const cleaned = entered.trim();
+    const res = await fetch(`/api/paj/studies/${study.id}/experts/${expertId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: cleaned }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setStudy(data.study);
+      setCollective(data.collective);
+      showNotice(cleaned ? `Correo de ${expertName} actualizado.` : `Correo de ${expertName} eliminado.`);
+    } else {
+      showNotice(data.error || "No se pudo actualizar el correo.");
     }
   };
 
@@ -1218,7 +1288,7 @@ export default function AdminDashboard() {
                       type="email"
                       value={expEmail}
                       onChange={(e) => setExpEmail(e.target.value)}
-                      placeholder="Correo (opcional)"
+                      placeholder="Correo electrónico (para envío)"
                       className="px-3 py-2 border border-zinc-300 rounded-md text-xs sm:text-sm"
                     />
                     <button
@@ -1282,9 +1352,26 @@ export default function AdminDashboard() {
                                   <span className="font-mono text-gold-600 mr-1.5">{exp.code}</span>
                                   {exp.name}
                                 </div>
-                                <div className="text-[11px] text-zinc-500">
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditExpertEmail(exp.id, exp.name, exp.email)}
+                                    title="Clic para editar el correo electrónico del experto"
+                                    className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 underline decoration-dotted"
+                                  >
+                                    <Mail className="h-3 w-3 text-zinc-400" />
+                                    <span>{exp.email || "Agregar correo"}</span>
+                                  </button>
+                                </div>
+                                <div className="text-[11px] text-zinc-500 mt-0.5">
                                   Cierre: {formatDateCol(effDeadline)}
                                 </div>
+                                {exp.lastInvitedAt && (
+                                  <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                                    ✓ Correo enviado: {formatDateCol(exp.lastInvitedAt)}
+                                    {(exp.inviteCount || 0) > 1 ? ` (${exp.inviteCount}×)` : ""}
+                                  </div>
+                                )}
                               </td>
                               <td className="p-3 text-zinc-700">
                                 <div>{exp.specialty}</div>
@@ -1373,12 +1460,36 @@ export default function AdminDashboard() {
                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => handleCopyInvite(exp.id, exp.token, exp.name, effDeadline)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-zinc-900 text-white font-medium hover:bg-zinc-800"
-                                    title="Copiar invitación con enlace y alerta de plazo"
+                                    disabled={sendingInviteId === exp.id}
+                                    onClick={() =>
+                                      handleSendEmailInvite(exp.id, exp.name, exp.email, exp.lastInvitedAt)
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-zinc-900 text-white font-semibold hover:bg-zinc-800 disabled:opacity-50"
+                                    title={
+                                      exp.email
+                                        ? `Enviar invitación automática por correo a ${exp.email} (adjunta Tutorial PDF)`
+                                        : "Ingresar correo y enviar invitación automática con Tutorial PDF"
+                                    }
                                   >
-                                    {copiedId === exp.id ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                                    Invitar
+                                    {sendingInviteId === exp.id ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-400" />
+                                    ) : (
+                                      <Send className="h-3.5 w-3.5 text-gold-400" />
+                                    )}
+                                    {sendingInviteId === exp.id
+                                      ? "Enviando…"
+                                      : exp.lastInvitedAt
+                                      ? "Reenviar Correo"
+                                      : "Enviar Correo"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyInvite(exp.id, exp.token, exp.name, effDeadline)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-zinc-300 text-zinc-800 hover:bg-slate-100 font-medium"
+                                    title="Copiar texto de invitación y enlace personal (ideal para WhatsApp)"
+                                  >
+                                    {copiedId === exp.id ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                    Copiar
                                   </button>
                                   <Link
                                     href={`/decision-intelligence-lab/paj/entrevista/${exp.token}`}
